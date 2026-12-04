@@ -60,8 +60,6 @@ window.__ModuleLoader__.load({
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
     });
 
-    const getCapabilities = () => call('/capabilities');
-    const installCapability = (id) => postJson('/capabilities/install', { id, confirm: true });
     const rollback = (body) => postJson('/rollback', body);
 
     const CONTENT_LABEL = {
@@ -143,15 +141,6 @@ window.__ModuleLoader__.load({
 .wrel-tabs{display:flex;gap:8px;margin:20px 0 16px;border-bottom:1px solid var(--dsw-alias-border-1,#e3e7ec);padding-bottom:0}
 .wrel-tab{border:0;background:transparent;color:var(--dsw-alias-text-2,#5c6670);font-size:14px;padding:8px 4px 10px;margin-right:18px;cursor:pointer;border-bottom:2px solid transparent;font-family:inherit}
 .wrel-tab[data-active="true"]{color:#4d6bfe;border-bottom-color:#4d6bfe;font-weight:600}
-.wrel-cap{display:flex;flex-direction:column;gap:10px}
-.wrel-cap-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.wrel-cap-head b{font-size:15px}
-.wrel-vendor{margin-top:14px;border-top:1px dashed var(--dsw-alias-border-1,#e3e7ec);padding-top:12px}
-.wrel-cap-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.wrel-picker{border:1px solid var(--dsw-alias-border-1,#d3d9e2);border-radius:10px;padding:10px 12px;margin:8px 0 4px;background:var(--dsw-alias-bg-2,#fafbfc)}
-.wrel-picker-list{max-height:220px;overflow-y:auto;margin-top:8px;display:flex;flex-direction:column;gap:2px}
-.wrel-dir{text-align:left;border:0;background:transparent;padding:6px 8px;border-radius:6px;font-size:13px;cursor:pointer;color:inherit;font-family:inherit}
-.wrel-dir:hover{background:var(--dsw-alias-bg-3,#eef1f6);color:#2f56d8}
 .wrel-modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.32);display:flex;align-items:center;justify-content:center;z-index:60}
 .wrel-modal{width:min(860px,92vw);max-height:82vh;background:var(--dsw-alias-bg-1,#fff);border-radius:14px;box-shadow:0 18px 48px rgba(15,23,42,.24);display:flex;flex-direction:column;overflow:hidden}
 .wrel-modal-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--dsw-alias-border-1,#eef1f4)}
@@ -165,13 +154,13 @@ window.__ModuleLoader__.load({
 .wrel-crumbs{display:flex;align-items:center;flex-wrap:wrap;gap:2px;font-size:12px;overflow-x:auto;white-space:nowrap}
 .wrel-crumb{border:0;background:transparent;padding:2px 4px;border-radius:6px;cursor:pointer;font-size:12px;color:#2f56d8;font-family:inherit}
 .wrel-crumb:hover{background:var(--dsw-alias-bg-2,#f4f6f9)}
-.wrel-dir-icon{opacity:.85}
 .wrel-modal-foot{display:flex;gap:10px;align-items:center;padding:12px 16px;border-top:1px solid var(--dsw-alias-border-1,#eef1f4)}.wrel-diff-pane{flex:1;min-width:0;max-height:56vh;overflow:auto;border:1px solid var(--dsw-alias-border-1,#eef1f4);border-radius:8px;padding:4px;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5}
+.wrel-dir-row{cursor:pointer}
+.wrel-dir-row:hover{background:var(--dsw-alias-bg-2,#f4f6f9)}
+.wrel-dir-icon{opacity:.85}
 .wrel-diff-line{display:flex;gap:6px;white-space:pre-wrap;word-break:break-word;padding:1px 4px;border-radius:4px}
 .wrel-diff-n{min-width:34px;text-align:right;color:var(--dsw-alias-text-2,#9aa4b2)}
 .wrel-diff-text{flex:1;min-width:0}
-.wrel-diff-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-bottom:1px solid var(--dsw-alias-border-1,#eef1f4);padding:8px 4px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
-.wrel-diff-cell{min-width:0}
 .wrel-diff-changed{background:#fff6e5;border-radius:6px;padding:4px 6px}
 .wrel-nav-icon{display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;cursor:pointer}
 `;
@@ -1221,47 +1210,6 @@ window.__ModuleLoader__.load({
         sub === 'path' ? h(SessionPathView) : null);
     }
 
-    // 合入面板的统一入口：上游组件被构建层拦截后收在 window.__WREL_VENDOR_VIEWS__，
-    // 这里按能力 id 取出来直接渲染在本页面标签内。
-    function vendorView(cap) {
-      const views = (typeof window !== 'undefined' && window.__WREL_VENDOR_VIEWS__) || null;
-      if (!views) return h('p', { className: 'wrel-muted' }, '合入面板尚未加载。');
-      const bucket = views.migrate;
-      const key = 'migration';
-      const entry = bucket && bucket[key];
-      if (!entry || !entry.component) {
-        const errors = (typeof window !== 'undefined' && window.__WREL_VENDOR_ERRORS__) || {};
-        const error = errors[cap.package] || errors[cap.id];
-        return h('div', null,
-          h('p', { className: 'wrel-muted' }, '未取到合入面板（可能被独立安装的上游接管）。'),
-          error ? h('pre', { className: 'wrel-mono', style: { whiteSpace: 'pre-wrap', color: '#a11b20', maxHeight: 160, overflow: 'auto' } }, String(error).slice(0, 600)) : null);
-      }
-      return h(entry.component);
-    }
-
-    function CapabilityCard(props) {
-      const cap = props.cap;
-      if (!cap) {
-        return h('div', { className: 'wrel-card' }, h('p', { className: 'wrel-muted' }, '正在读取能力状态…'));
-      }
-      const sourceLine = cap.id === 'workspace-migrate'
-        ? '合入自 lij0000-arch/dsh-workspace-migrate（MIT）'
-        : '合入自 dpskk2/dsh-chatsync（MIT）';
-      return h('div', { className: 'wrel-card' },
-        h('div', { className: 'wrel-cap' },
-          h('div', { className: 'wrel-cap-head' },
-            h('b', null, cap.title),
-            h('span', { className: 'wrel-badge', 'data-tone': 'ok' }, '已内置'),
-            h('span', { className: 'wrel-badge' }, cap.needs)),
-          h('p', { className: 'wrel-hint', style: { margin: 0 } }, cap.summary),
-          h('p', { className: 'wrel-muted', style: { margin: 0 } }, sourceLine + '，已内嵌在下方。'),
-          cap.installed
-            ? h('p', { className: 'wrel-muted', style: { margin: 0 } }, '另外检测到独立安装的 ' + cap.package + ' v' + cap.version + '，为避免重复，内置副本已让位。')
-            : null,
-          h('div', { className: 'wrel-vendor' }, vendorView(cap)),
-          props.message ? h('p', { className: 'wrel-muted', style: { margin: 0 } }, props.message) : null));
-    }
-
     function Steps(props) {
       const labels = ['1. 选择目录', '2. 预演确认', '3. 执行与校验'];
       return h('div', { className: 'wrel-steps' }, labels.map((label, index) => h('div', {
@@ -1386,12 +1334,7 @@ window.__ModuleLoader__.load({
       const [toManual, setToManual] = useState(false);
       const [targetManual, setTargetManual] = useState(false);
       const [roots, setRoots] = useState([]);
-      const [pickerOpen, setPickerOpen] = useState(false);
-      const [pickerData, setPickerData] = useState(null);
       const [tab, setTab] = useState('local');
-      const [caps, setCaps] = useState([]);
-      const [capBusy, setCapBusy] = useState('');
-      const [capMsg, setCapMsg] = useState(null);
 
       const loadUpdate = useCallback(async () => {
         setCheckingUpdate(true);
@@ -1415,7 +1358,6 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         refreshStatus().catch((e) => setError(e.message));
-        getCapabilities().then((data) => setCaps(data.capabilities || [])).catch(() => { /* 旧宿主没有该接口 */ });
         if (!readUpdateCache()) loadUpdate();
       }, []);
 
@@ -1469,38 +1411,6 @@ window.__ModuleLoader__.load({
           const list = workspace ? workspace.sessions.filter((s) => !s.action) : [];
           return { ...current, [title]: Object.fromEntries(list.map((s) => [s.sessionId, value])) };
         });
-      }
-
-      async function doInstallCap(cap) {
-        if (!window.confirm('安装 ' + cap.package + '？安装完成后需要重启 DSH 生效。')) return;
-        setCapBusy(cap.id); setCapMsg(null);
-        try {
-          const result = await installCapability(cap.id);
-          setCapMsg('已安装 ' + cap.package + (result.version ? ' v' + result.version : '') + '，请重启 DSH 生效。');
-          const data = await getCapabilities();
-          setCaps(data.capabilities || []);
-        } catch (e) {
-          setCapMsg('安装失败：' + e.message);
-        } finally { setCapBusy(''); }
-      }
-      function openCap(cap) {
-        if (cap.panelKey && nav && typeof nav.selectPanel === 'function') {
-          try { nav.selectPanel(cap.panelKey); return; } catch { /* 继续尝试设置页 */ }
-        }
-        if (nav && typeof nav.openSettings === 'function') {
-          try { nav.openSettings(); return; } catch { /* 忽略 */ }
-        }
-        setCapMsg('请手动打开：' + cap.entryHint);
-      }
-
-      async function openPicker(path) {
-        setPickerOpen(true);
-        try { setPickerData(await browse(path || '')); }
-        catch (e) { setError(e.message); }
-      }
-      function chooseDir() {
-        if (pickerData && pickerData.path) { setTargetRoot(pickerData.path); setTargetManual(true); }
-        setPickerOpen(false);
       }
 
       async function runPlan() {
@@ -1630,28 +1540,7 @@ window.__ModuleLoader__.load({
           onChange: setTargetRoot,
           onManual: () => setTargetManual(true),
           onSelect: () => setTargetManual(false),
-          onBrowse: () => openPicker(targetRoot || ''),
         }),
-        pickerOpen ? h('div', { className: 'wrel-picker' },
-          h('div', { className: 'wrel-row' },
-            h('b', null, '选择目录'),
-            h('span', { className: 'wrel-mono' }, (pickerData && pickerData.path) || '此电脑'),
-            pickerData && pickerData.parent
-              ? h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => openPicker(pickerData.parent) }, '上一级')
-              : null,
-            h('button', {
-              className: 'wrel-btn', type: 'button', 'data-small': 'true', 'data-primary': 'true',
-              disabled: !(pickerData && pickerData.path), onClick: chooseDir,
-            }, '选此目录'),
-            h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => setPickerOpen(false) }, '取消')),
-          h('div', { className: 'wrel-picker-list' },
-            (pickerData && pickerData.entries ? pickerData.entries : []).map((entry) => h('button', {
-              key: entry.path,
-              className: 'wrel-dir',
-              type: 'button',
-              onClick: () => openPicker(entry.path),
-            }, entry.name))),
-          pickerData && pickerData.truncated ? h('div', { className: 'wrel-muted' }, '仅显示前 300 项') : null) : null,
         h(HomeList, { homes: status && status.homes ? status.homes : [] }),
         h('div', { className: 'wrel-row', style: { marginTop: 12 } },
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: () => refreshStatus().catch((e) => setError(e.message)) }, '重新检测'),
@@ -1720,10 +1609,6 @@ window.__ModuleLoader__.load({
               onClick: () => runRollback(backup.id),
             }, busy === 'rollback' ? '回退中…' : '回退'))))) : null);
 
-      const activeCap = tab === 'export'
-        ? caps.find((cap) => cap.id === 'workspace-migrate')
-        : (tab === 'sync' ? caps.find((cap) => cap.id === 'chatsync') : null);
-
       return h('div', { className: 'wrel-page' },
         h('style', null, CSS),
         h('div', { className: 'wrel-wrap' },
@@ -1745,14 +1630,7 @@ window.__ModuleLoader__.load({
             h('h2', null, '跨机持续同步'),
             h('p', { className: 'wrel-hint' }, '会话、附件、设置与项目文件通过你自己的私有 Git 仓库在两台电脑之间双向同步；配置保存在本机，不需要打开其它页面。'),
             h(SyncConfig)) : null,
-          tab === 'export' ? h(MigratePanel, null, null) : null,
-          tab === 'export' && false ? h(CapabilityCard, {
-            cap: activeCap,
-            busy: Boolean(activeCap && capBusy === activeCap.id),
-            message: capMsg,
-            onInstall: doInstallCap,
-            onOpen: openCap,
-          }) : null));
+          tab === 'export' ? h(MigratePanel, null, null) : null));
     }
 
     function SettingsSection(props) {

@@ -1,14 +1,16 @@
 {
     "name":  "dsh-workspace-relocate",
-    "version":  "0.10.8",
+    "version":  "1.0.0",
     "type":  "module",
-    "description":  "A migration workbench for DSH workspaces and sessions: local relocate (copy workspaces and sessions, rewrite only the header frame, verify, roll back), plus merged cross-machine export/import (from dsh-workspace-migrate) and continuous git sync (from dsh-chatsync), with credits to both upstream authors.",
+    "description":  "DSH migration workbench: relocate workspaces and sessions on the same machine, export/import projects across machines, and sync devices through your own private Git repository — one sidebar page, HTTP API and 9 agent tools.",
     "keywords":  [
                      "dsh-plugin",
+                     "deepseek-harness",
                      "workspace",
                      "migration",
                      "session-sync",
-                     "session-migrate"
+                     "git-sync",
+                     "backup"
                  ],
     "exports":  {
                     ".":  "./index.js",

@@ -1,288 +1,242 @@
 # dsh-workspace-relocate
 
-把 DSH 工作区与会话**复制**到另一个 DSH home 下的新路径，并让目标端能正常列出、打开这些会话；支持预演、校验与回退。
+**DSH 工作区迁移工作台** —— 一个入口，三类迁移：本机换路径、跨机一次性搬家、跨机持续同步。
 
-## 为什么不是简单搬目录
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![dsh-plugin](https://img.shields.io/badge/DSH-plugin-4C8DFF)](https://github.com/Aj-LLY/dsh-relocate)
+[![version](https://img.shields.io/github/v/tag/Aj-LLY/dsh-relocate?label=version)](https://github.com/Aj-LLY/dsh-relocate/tags)
 
-DSH 判定会话归属用的是 `realpath(header.cwd) === workspace.path`，且会话文件只存放在 `sessions/<projectKey(header.cwd)>/<session-id>/` 下；会话日志还是多帧 zstd（header 单独一帧）。所以「改注册表」「搬目录」「改 header」必须成套做，单独做任何一步都会让会话从工作区消失。
+> A migration workbench for DeepSeek Harness workspaces and sessions: relocate workspaces on the same machine, export/import projects across machines, and keep multiple devices in sync through your own private Git repository. All three live in one sidebar page.
+
+---
 
 ## 安装
 
-在 DSH 的「插件 → 添加插件」里选择本目录；或用 Agent 的 `plugin_manager` 以本目录为 target 安装。
-安装后**重启 DSH**，让宿主加载新的模块（宿主插件不做热更新）。
+```bash
+# 从 GitHub 安装（推荐）
+dsh plugin --profile desktop add github:Aj-LLY/dsh-relocate
 
-## 工具
-
-| 工具 | 读/写 | 说明 |
-| --- | --- | --- |
-| `workspace_relocate_status` | 只读 | 列出探测到的 home（`DSH_HOME`、`~/.dsh`、`~/.dsh-community`）、工作区、路径是否存在、违规会话数 |
-| `workspace_relocate_plan` | 只读 | 预演：复制/复用哪些目录，每个会话内容取自源还是保留目标、是否搬目录、是否改 cwd、冲突数 |
-| `workspace_relocate_apply` | 写（需 `confirm: true`） | 执行迁移并写备份 |
-| `workspace_relocate_verify` | 只读 | 按 DSH 真实规则核对 home |
-| `workspace_relocate_backups` | 只读 | 列出可回退备份 |
-| `workspace_relocate_rollback` | 写（需 `confirm: true`） | 还原注册表、搬回目录、恢复文件、删除迁移新建的会话 |
-
-`home` 参数省略时按 `DSH_HOME` → `DSH_PROFILE_DIR` 推导 → 唯一候选 home 的顺序解析；解析失败会列出候选，请显式传参。
-
-## 已验证
-
-- 引擎隔离测试（空目标 home + 真实工作区副本）：规划 2 工作区 / 20 会话 → 执行（20 复制、20 搬目录、20 改写、0 失败）→ 校验 0 问题 → 回退（20 目录搬回、20 新会话注销、注册表还原）→ 校验 0 问题。
-- 真实环境只读校验：官方 home 24 个会话、0 问题；Desktop home 20 个会话、0 问题。
-
-## 限制
-
-- 只读源 home；写入目标 home。目标端正在运行时，重启前不要在该端增删工作区（内存态可能覆盖文件）。`apply` 幂等，可重跑。
-- 不迁移未登记在任何工作区的孤儿会话（例如子代理会话）。
-- 会话正文里历史工具调用记录的绝对路径不重写。
-- `targetRoot` 只是复制目标根，不是 DSH 默认新建工作区路径。
-
-细节见 `docs/DETAIL.md`。
-
-## Troubleshooting
-
-- **Do not install the same plugin from `github:` while a local-directory install is still linked.** pnpm may follow the `node_modules` junction and clean files inside the linked source directory (this removed a `.git` directory once). Run `plugin_manager remove_bundle`, confirm the directory under `node_modules` is gone, then install from GitHub.
-- Installed from a local directory? Host plugin code is not hot-reloaded across package generations: restart DSH after replacing the package.
-## 界面（v0.2.0）
-
-侧栏出现「迁移」入口，打开后是三步引导页面：
-
-1. **选择目录**：源 home、目标 home、目标根目录（带检测到的候选下拉），点「预演下一步」。
-2. **预演确认**：逐工作区勾选、查看源/目标路径与会话数、冲突提示；勾选「已关闭其它客户端」与确认项后「开始迁移」。
-3. **执行与校验**：显示复制/搬目录/改写/冲突/失败计数，按钮「重新校验」按 DSH 规则复核归属；下方列出可回退备份，一键回退。
-
-设置页也有「迁移」分节入口。页面通过同源 `/workspace-relocate/api/*` 路由调用宿主，与 Agent 工具共用同一套实现。
-### 会话级选择（v0.2.1）
-
-预演页里每个工作区可展开「选择会话」：逐条勾选要迁移的会话（显示大小、最后更新时间、内容状态：源端更新 / 目标端更新 / 两边一致 / 冲突），支持全选、全不选。取消勾选的会话不会被复制、搬目录、改写或登记。
-
-### 更新提示
-
-页面顶部会对比已安装版本与 GitHub 最新 tag：有新版本时显示提示与「复制更新命令」，命令为：
-
-```
-dsh plugin --profile <profile> add github:Aj-LLY/dsh-relocate
+# 安装后完全退出 DSH 再打开（宿主插件在启动时加载）
 ```
 
-宿主插件在 DSH 启动时加载，**更新后需要重启 DSH**；DSH 不支持在不重启的情况下替换宿主插件代码（客户端代码的热更新只在 `pnpm run dev:web` 观察模式下生效）。
-### 目录识别（v0.2.2）
+安装完成后：侧栏出现 **「工作区迁移」**，页面内有三个标签：**本地迁移 / 跨机搬家 / 持续同步**。
 
-源 / 目标改为下拉选择，每项显示「软件名 — 数据目录」：官方客户端读取默认 `~/.dsh`；社区版桌面客户端会在 home 里写 `community-home.json`，由此识别为「DeepSeek Harness Desktop（社区版）」并显示其版本。页面下方还会列出每个目录的工作区数、会话数与最后使用时间，避免两个相似路径混淆；需要非常规路径时可切到「手动输入路径」。
+更新：页面顶部「检查更新」→ 发现新版本 → 「立即更新」（执行 `dsh plugin add`，不需要卸载）→ 重启 DSH。
 
-预演表格与会话列表放在固定高度的滚动容器里（约 52vh），长列表可上下滚动。
-### 布局与命名（v0.2.3）
+---
 
-- 迁移页外层容器占满主区高度并启用纵向滚动（`wrel-page`），内容再居中在 `wrel-wrap` 里；长页面可以滚动到「开始迁移」按钮，右侧会出现滚动条。
-- 侧栏入口与设置分节统一改名为「工作区迁移」。
-### 目标根目录（v0.2.4）
+## 功能总览
 
-「目标根目录」不再写死：默认取**目标端软件的默认工作区目录**（`default-workspace` 的父目录，例如官方端是 `~\Documents\deepseek-harness`），并列出该 home 里已有工作区所在的目录作为候选。也可以选「手动选择目录…」：
-
-- 直接输入路径；或
-- 点「浏览…」用内置目录浏览器（盘符 → 逐级进入，可「上一级」「选此目录」）。
-
-新增宿主接口：`GET /workspace-relocate/api/roots?home=` 与 `GET /workspace-relocate/api/browse?path=`。
-### 一键更新（v0.2.5）
-
-页面更新横幅新增「立即更新」：宿主执行 `dsh plugin --profile <当前 profile> add github:Aj-LLY/dsh-relocate`，替换 profile 里的插件包（**不需要先卸载**），完成后提示重启 DSH。
-
-接口：`POST /workspace-relocate/api/update { confirm: true }`。
-
-宿主插件在 DSH 启动时加载，因此「更新文件」与「生效」之间必须有一次重启；这是 DSH 的加载机制，插件无法在运行中替换自身代码。
-### 迁移工作台（v0.3.0）
-
-同一入口下分三个标签页，把「同机换路径」与两类「跨机迁移」放在一起：
-
-| 标签页 | 能力 | 依赖 |
-|---|---|---|
-| 本地迁移 | 本插件自带：复制目录、搬会话目录、改 header cwd、校验、回退 | 无 |
-| 跨机搬家 | 探测 `dsh-workspace-migrate`：未安装可一键安装；已安装显示版本与入口（设置 → 迁移到另一台电脑） | 可选 |
-| 持续同步 | 探测 `@dpskk2/dsh-chatsync`：未安装可一键安装；已安装可跳转到其侧栏「同步」页面 | 可选 |
-
-设计取舍：**不复制上游代码**。两个上游都是 MIT，但按其原有身份独立维护、独立更新；本插件只做「入口统一 + 能力探测 + 一键安装 + 互斥提示」。迁移前请先在「持续同步」页暂停自动同步，避免两边同时改写 `storages/workspace.json`。
-
-接口：`GET /workspace-relocate/api/capabilities`、`POST /workspace-relocate/api/capabilities/install { id, confirm: true }`（安装后自动写入 profile 的 `dsh.profile.bundles`，重启生效）。
-## 鸣谢
-
-本插件的「跨机搬家」与「持续同步」是**合入上游代码**实现的，两者均为 MIT，源码原样保留在 `lib/migrate/`、`lib/chatsync/`（各自的 LICENSE 同时保留）：
-
-| 上游插件 | 作者 | 在本插件中的角色 | 链接 |
-| --- | --- | --- | --- |
-| **dsh-workspace-migrate** | [lij0000-arch](https://github.com/lij0000-arch) | 跨机一次性搬家：导出 `.dshmig`、导入时用官方服务重建会话 | <https://github.com/lij0000-arch/dsh-workspace-migrate> |
-| **dsh-chatsync** | [dpskk2](https://github.com/dpskk2) | 跨机持续同步：私有 Git 仓库双向同步会话/附件/设置/项目文件 | <https://github.com/dpskk2/dsh-chatsync> |
-
-感谢两位作者的实现。上游代码按其原始 MIT 许可分发，本插件只做统一入口、合入挂载与本地迁移能力；如需单独安装上游，见各自仓库。
-
-## 合并结构（v0.4.0）
-
-```
-index.js             宿主入口：本地迁移引擎 + 挂载两个上游宿主端
-client.src.js        本插件 UI（本地迁移页、标签页）
-client.js            构建产物：本插件 UI + 两个上游浏览器端（scripts/build-client.mjs 生成）
-lib/migrate/            dsh-workspace-migrate（原样，MIT）
-lib/chatsync/           dsh-chatsync（原样，MIT）
-```
-
-- 上游宿主端通过 `ctx.inject(<其 inject 列表>)` 在同一个宿主上下文里 `apply`；
-- 若检测到用户另外独立安装了某个上游，内置副本自动让位，避免重复挂载与路由冲突；
-- 上游浏览器端在构建时提取 `factory` 函数体，合并进同一个模块并在 `apply` 里依次挂载。
-### 统一入口与代码结构（v0.5.0）
-
-**一个入口**：侧栏只有「工作区迁移」一项。三个能力都在同一个页面的标签里：
-
-| 标签 | 内容 |
+| 标签 | 能做什么 |
 | --- | --- |
-| 本地迁移 | 本插件自带的同机换路径流程 |
-| 跨机搬家 | 直接渲染合入的 `dsh-workspace-migrate` 面板（导入/导出） |
-| 持续同步 | 直接渲染合入的 `dsh-chatsync` 同步面板；仓库配置仍在 设置 → 同步 |
+| **本地迁移** | 把工作区与会话复制到另一个 DSH 数据目录的新路径：按软件识别目录、逐会话勾选、复制目录、搬会话目录到 DSH 的 project-key 布局、只改写多帧 zstd 日志的 header 帧、按 DSH 归属规则校验、可回退 |
+| **跨机搬家** | 导出为 `.dshmig`（每项目一个 ZIP）与导入：勾选工作区、选目标系统、打包项目文件/图片附件/插件清单；导入时扫描目录、导入前体检、同名会话对比（追加/分叉/跳过）、完成后提示重启、可撤销 |
+| **持续同步** | 用你自己的私有 Git 仓库在多台电脑之间双向同步会话、附件、项目文件（可选设置/指令）：GitHub 默认私有仓库一键创建/复用、私有仓库校验、冲突保留双方、同步前备份、设备回执、只读诊断工具 |
 
-合入的上游 UI 在构建层被拦截：`sidebar.panellist` / `main` 的注册不落到宿主，组件收进 `window.__WREL_VENDOR_VIEWS__` 由本页面渲染；只有启动提示 overlay 与同步配置设置分节继续交给宿主。
+### 本地迁移
 
-**代码结构**：
+- 自动识别数据目录属于哪款软件：官方端 `~/.dsh`；社区版桌面端带 `community-home.json`；
+- 目标根目录默认取「目标端软件的默认工作区目录」，也可用原生目录选择器自选；
+- 预演页逐会话显示：大小、最后更新时间、内容状态（源端更新 / 目标端更新 / 两边一致 / 冲突）；
+- 迁移后在目标 home 用 DSH 规则校验（`realpath(header.cwd) === workspace.path` 且会话目录位于 project-key 目录下）。
 
-```
-index.js                 入口：组装（挂载上游、注册路由、注册工具）
-lib/engine.js            本地迁移引擎
-lib/host/util.js         日志 / 序列化 / home 归一化
-lib/host/guard.js        HTTP 守卫与 JSON 辅助
-lib/host/routes.js       HTTP 接口
-lib/host/tools.js        6 个 Agent 工具
-lib/host/vendors.js      合入上游宿主端
-lib/host/update.js       版本检查与一键更新
-lib/host/capabilities.js 能力探测与安装
-client.src.js            浏览器端 UI 源码
-scripts/build-client.mjs 把 UI 与上游浏览器端合成 client.js
-```
-### v0.5.1：合入代码并入 lib、捕获加固
+### 跨机搬家（导出 / 导入 / 会话路径）
 
-- 上游代码从 `vendor/` 移到 `lib/vendored/`（仍是原样 MIT 代码与 LICENSE），成为插件代码的一部分，可直接增删改查；
-- 上游 UI 挂载时对 `ctx.get(...)` 做了 try/catch 兼容（cordis 对未 inject 的服务会抛错，之前导致「跨机搬家」面板取不到）；
-- 合入面板挂载失败时，页面会显示真实错误文本（`window.__WREL_VENDOR_ERRORS__`），而不是只提示"未取到"。
-### v0.5.3：代码并入 lib、去掉跳转入口、更新检查改为手动
+- 导出：`.dshmig` 是 ZIP，单项目一个包；超过 4 GiB 的单文件会跳过并生成 `<包名>.large/` 与 `large-files.json`；
+- 导入：扫描目录 → 勾选包 → 导入前体检（会话数 / 附件引用 / 缺失）→ 同名会话对比 → 导入 → 重启提示；
+- 冲突：可选「追加 / 作为分叉 / 跳过」；「撤销本次导入」把本次新建的项目与会话移到 `~/.dsh/trash/`；
+- 会话路径：就地修改本机会话的工作目录（会话头、日志目录、投影缓存、工作区归属一起改），支持整体更换与单条更换，改动前自动备份。
 
-- 两个上游代码目录改为 `lib/migrate/`、`lib/chatsync/`（原样 MIT + LICENSE），与 `lib/host/`、`lib/engine.js` 同级，属于插件自身代码，可直接修改；
-- 页面不再提供「打开设置页 / 打开独立页面」按钮：所有配置都在当前标签内；
-- 打开页面不再自动访问网络：版本信息取自本地 `/status`，只有点「检查更新」才会执行 `git ls-remote`。
-### v0.6.0：同步配置改由插件自己渲染
+### 持续同步（自研引擎）
 
-「持续同步」标签不再渲染 ChatSync 的整块面板（它的 `/dsh-sync/api/status` 在合并宿主里返回空 400），改为插件自己的配置表单，只调用稳定接口：
+- 数据面：`sessions/`、`storages/workspace.json`、`attachments/`，可选项目文件、设置白名单、`AGENTS.md` 与 `skills/`；
+- 同步流程：地址校验 → 私有仓库校验（匿名可读 / 无法确认一律停止上传）→ 拉取 → 按代际与事件前缀合并 → 快照提交 → 推送；
+- 冲突：默认保留双方（远端保留，本地另存 `sync-conflicts/`），也可选保留远端或保留本地；
+- 安全：同步前备份到 `~/.dsh/sync/backup-<时间>/`；上传前扫描疑似密钥（只提醒）；单文件 >100 MiB 跳过/告警；
+- 触发：手动、启动后（5s/15s/30s/60s 退避重试）、正常退出时（`enabled` 且「退出时推送」）；
+- 回执：每次同步写入 `devices/<deviceId>.json`，其他设备最近同步可见，超过 30 天标记过期。
 
-- `GET /dsh-sync/api/config`（读取）、`POST /dsh-sync/api/config`（保存）
-- `GET /dsh-sync/api/startup`（启动同步阶段）
-- `POST /dsh-sync/api/run`（立即同步）
+---
 
-表单包含：私有仓库地址、分支、自动同步间隔、自动同步开关、同步工作区文件、启动时拉取、退出时推送，以及「保存配置 / 立即同步 / 重新读取」。同步引擎与 ChatSync 完全一致，只是界面由本插件提供。
-### v0.7.0：上游引擎并入本插件命名空间
+## 快速开始
 
-- 上游引擎不再对外暴露自己的 API：`/dsh-sync/api/*` → `/workspace-relocate/api/sync/*`，`/api/dsh-migrate/*` → `/workspace-relocate/api/migrate/*`，`/api/dsh-session-path/*` → `/workspace-relocate/api/migrate-session-path/*`；实测路由 54 条，旧前缀 0 条。
-- ChatSync 的前端 bundle 不再打进本插件：持续同步页由本插件自绘（仓库地址、分支、间隔、自动同步、工作区文件、启动拉取、退出推送、立即同步），只调用稳定接口。
-- 浏览器端从 387 KB 降到 169 KB（只保留本插件 UI + 合入的 migrate 面板，且其 API 前缀已改写）。
-- 宿主结构：`lib/host/vendors.js` 负责"录制上游路由 → 改写到本插件命名空间 → 注册到真实 webServer"，异常写入 `%TEMP%\wrel-vendor-error.log`。
-### 更新机制（v0.7.1）
-
-DSH 宿主插件在启动时加载模块，运行中无法替换自身代码；因此"更新"分两步，但**都不需要卸载**：
-
-1. **检查更新**：页面顶部显示当前版本；打开页面时最多每天自动检查一次（结果缓存在 localStorage 的 `wrel:update-check`，24 小时有效），也可以随时点「检查更新」手动触发。
-2. **一键更新**：发现新版本后点「立即更新」，宿主执行 `dsh plugin --profile <当前 profile> add github:Aj-LLY/dsh-relocate`，直接替换 profile 里的插件包（不卸载、不手敲命令）。
-3. **重载页面**：更新成功后出现「重载页面」按钮，浏览器端代码立即换新；宿主编排的部分需要重启 DSH 才生效（这是 DSH 的加载机制）。
-### v0.7.3：migrate 接口接入同源校验替身
-
-migrate 引擎用宿主的 `connection` 服务做身份校验；合并挂载时它拿不到该服务，导致所有接口 401。现在桥接层在挂载时提供等价的同源校验：
-
-- 跨站（`sec-fetch-site: cross-site`）、跨源、`Origin: null` 的请求一律 403；
-- 同源请求（含无 Origin 的本地请求）放行；
-- 迁移相关的写操作仍然只在本地同源页面可用，与 DSH 自身的围栏语义一致。
-### v0.8.0：契约收口
-
-- 对外只有 `/workspace-relocate/api/**`（宿主实测 71 条路由，0 条旧前缀）：本地迁移、导出/导入、会话路径、同步全部走本插件契约；
-- 上游只作为**内部引擎**：`lib/host/upstream/rpc.js` 记录其路由并在进程内分派，不注册到真实服务器；`migrate.js` / `sync.js` 负责把契约请求翻译成引擎调用；
-- 浏览器端不再打包任何上游客户端：`client.js` 约 80 KB，只含本插件 UI；
-- 「跨机搬家」三个子标签（导出 / 导入 / 会话路径）与「持续同步」配置页全部由本插件自绘。
-### v0.8.7：本地迁移浏览用原生框、上游客户端文件移除
-
-- 「本地迁移 → 目标根目录」的「浏览…」改为优先调用宿主原生目录选择器（同导出/导入页），不支持时回退内置模态框；
-- 仓库中不再保留上游浏览器端源码（`lib/migrate/client.js`、`lib/chatsync/lib/client.js` 已删除），`client.js` 完全由本插件 `client.src.js` 构建；
-- 上游的宿主引擎仍在（`lib/migrate/index.js`、`lib/chatsync/lib/**`），作为内部引擎被 `lib/host/upstream/*` 适配。
-### v0.9.0：持续同步改为本插件自研引擎
-
-- 新增 `lib/host/sync-engine/`（config / git / snapshot / merge / index），完整负责「校验 → 拉取 → 合并 → 提交 → 推送」；
-- 上游 `lib/chatsync` **已删除**，不再被挂载或调用；`/sync/*` 契约改由自研引擎提供；
-- 配置保存在 `~/.dsh/workspace-relocate-sync.json`；首次使用会自动沿用旧 `dsh-sync.json` 的 remote/branch/enabled（只读，不覆盖旧文件）；
-- 写盘前备份到 `~/.dsh/sync/backup-<时间>/`；冲突时本机原件不动，远端版本另存到 `~/.dsh/sync-conflicts/`；
-- 本地 bare 仓库双端对拍验证：A 推送 → B 拉取到会话与工作区登记；冲突场景本机内容未被覆盖、远端版本已另存。
-### v0.9.1：只读工具 + 冲突/回执/清理 + 启动自动同步
-
-- 新的 3 个只读 Agent 工具：`sync_status`（配置与上次结果）、`sync_preview`（待同步统计）、`sync_doctor`（Git/Node/工作树/配置诊断）；均不联网、不写盘、不返回会话正文。
-- 冲突原件：`GET /sync/conflicts` 列表（带定位元数据）、`POST /sync/conflicts/restore`（覆盖前先备份）。
-- 清理：`POST /sync/cleanup {days}` 删除超期的冲突原件与同步前备份（默认 30 天）。
-- 设备回执：每次同步把 `devices/<deviceId>.json` 提交进仓库，状态里可直接看到其他设备最近一次同步。
-- 启动自动同步：配置 `enabled: true` 时，DSH 启动 6 秒后后台执行一次（失败只记日志，不阻塞进入）。
-- 项目文件路径映射：同步页可逐工作区填写本机目录，保存到配置的 `workspacePaths`。
-- 私库校验：HTTPS 地址要求匿名读取失败；SSH/本地路径跳过该校验（新增提示）。
-### v0.9.2：冲突并排对比、设置/指令投影、退出同步、代际比较
-
-- 冲突并排对比：同步页「冲突原件 → 对比」打开左右两列消息视图，差异行高亮；`POST /sync/conflicts/detail {id}`。
-- 设置与指令投影（可选开关）：同步 `AGENTS.md` 与 `skills/`；设置白名单（`settings.json` / `profile-settings.json`，实验性）。
-- 退出同步：注册进程 exit 钩子，配置 `enabled` 且 `autoPushOnExit` 时退出前同步一次（run 为同步实现，可在 exit 阶段执行）。
-- 代际比较：会话按 `session.v<N>.jsonl.zstd` 的代际号优先，高代际视为更新；同代际才做事件前缀比较。
-- 同步页新增：启动拉取 / 退出推送 / 指令与技能 / 设置白名单 四个开关。
-### v0.10.0：数据安全与可靠性补齐
-
-- **项目文件双向合并**：上传不再整树覆盖远端——本地缺失的补入，内容不同的保留远端并把本地写入 `projects/<id>/.conflicts/`，远端独有文件不丢；
-- **地址校验**：拒绝明文 `http://`、带用户名/令牌的 URL、无法识别的格式；**私库校验 fail-closed**（匿名可读→拒绝；401/403→放行；网络/证书/超时→拒绝上传）；
-- **重叠校验**：项目目录等于/包含/被包含于 DSH 数据目录时拒绝取回，避免绕过会话保护；
-- **大文件与密钥扫描**：单文件 >100 MiB 不入包并记录；上传前扫描项目文件（≤8 MiB）中的疑似密钥，只提醒不阻断；
-- **退避重试**：启动自动同步按 5s/15s/30s/60s 重试；
-- **发送保护**：同步进行中拦截会话发送（注入 `sessionController.prompt`）；
-- **进度与取消**：状态写入 `progress`，`POST /sync/cancel` 置取消位，各阶段检查后中止；
-- **备份恢复**：`GET /sync/backups` 列表 + `POST /sync/backups/restore`（当前内容另存 `sync/restore-<时间>`）；
-- **回执过期**：超过 30 天的设备回执标记 `expired`；
-- **设置版本记录**：`settings-version.json`（schema/host/时间）；远端 schema 更高时只提醒不覆盖；`POST /sync/settings/clear` 清除。
-### v0.10.1：行号级对比、冲突另建会话、可配置设置路径
-
-- 冲突对比改为**行号级**：左右两列原始日志行 + 行号，差异行高亮，两侧滚动同步；
-- 「另建会话」：把冲突原件复制为新的 session 目录并改写 header 的 id/标题（其余 zstd 帧字节不变），重建后自动挂到对应工作区；实测 3 帧会话改写成功、cwd 保留；
-- 清理保护：`state.protectedBackups` 中的备份不删；
-- 设置投影支持 `settingsPaths` 自定义相对路径（文件或目录），默认仍为 `settings.json` / `profile-settings.json`；
-- 同步结果消息带上本次快照字节数。
-### v0.10.3：冲突策略、进度字节/速度、设置接管
-
-- 项目文件冲突策略可配置：`keep-both`（默认，远端保留 + 本地副本）/ `keep-remote` / `keep-local`（远端另存）；
-- 同步进度：状态写入 `stage / bytes / elapsedMs / speedBps`，页面在同步期间每 800ms 轮询并显示「阶段 · KB · KB/s」；
-- 设置版本接管：检测到远端 `settings-version.schema` 高于本机时弹窗，可「清除并接管」或稍后处理；
-- 附件 >100 MiB 跳过并警告；会话日志 >100 MiB 记警告（仍上传，避免丢会话）；
-- 旧格式会话（`session.jsonl` 纯文本）按第 0 代参与行级比较；
-- 关于「设置 schema 对齐」：实测 DSH 的设置主要存于浏览器 localStorage（LevelDB），文件侧 `desktop/settings.json` 仅含更新开关，因此设置投影保持「可配置白名单」策略，并在文档中注明限制。
-### v0.10.5：代际唯一性、旧打包跨度、attach 链路验证
-
-- 代际处理：DSH 只认 `session.v4.jsonl.zstd`；非规范代际文件（如 v5、纯文本 v4）不再复制成杂文件，而是作为历史版本另存到 `sync-conflicts/…-generation-*` 并记 warning；
-- 同代际多文件：判定为歧义，跳过覆盖、保留双方（本机不动，远端另存）；
-- 旧格式（v0/v1 打包）：对纯文本 `session.jsonl` 做启发式跨度检查（顺序/负数/越界），只提醒；
-- attach 链路：本机模拟 `workspaceRegistry` 钩子验证通过（新会话 3 帧、attach 收到匹配 id 与 cwd）。
-### v0.10.6：GitHub 默认仓库、登录帮助与代理
-
-- 「连接方式」可选：GitHub 默认私有仓库（dsh-sync）/ 自定义地址；
-- 默认仓库：`gh` 已安装且已登录时，点「使用默认仓库并继续」自动创建或复用 `<账号>/dsh-sync` 私有仓库并填入地址；未登录时给出终端命令提示；
-- 登录帮助：页面内展示 `gh auth login --hostname github.com --git-protocol https --web`、`git ls-remote`、`ssh-keygen` 等命令；
-- 代理：配置新增 `proxy`，留空或 `auto` 时自动读取 Windows 系统代理，网络操作（fetch/push/私有校验/gh）统一使用；
-- 新契约：`GET /sync/onboarding`、`POST /sync/github/connect {confirm}`。
-- 本机实测：gh 2.106.1 已安装但未登录，`/sync/onboarding` 返回 `authed:false` 与登录错误原文，`connect` 返回可操作的提示而不是静默失败。
-## 开发约定（换行）
-
-- 仓库使用 `.gitattributes` 统一 LF（PowerShell 脚本除外，CRLF）；
-- 仓库级已设置 `core.autocrlf=false`；
-- 若再次出现 `LF will be replaced by CRLF` / `CRLF will be replaced by LF` 告警，运行：
+### 持续同步（推荐 GitHub 私有仓库）
 
 ```powershell
+# 1. 安装 GitHub CLI 并登录（每台电脑一次）
+gh auth login --hostname github.com --git-protocol https --web
+
+# 2. DSH → 工作区迁移 → 持续同步
+#    「连接方式」选「GitHub 默认私有仓库」→「使用默认仓库并继续」→「保存配置」→「立即同步」
+```
+
+- 默认仓库为 `<账号>/dsh-sync`（私有），首次同步自动创建或复用；
+- 其他托管站（Gitee / GitLab / 自建）：选「自定义仓库地址」，填 HTTPS 或 SSH 地址；
+  ```bash
+  # HTTPS：先在终端完成一次登录，凭据交给 Git 凭据管理器
+  git ls-remote https://gitee.com/<用户名>/dsh-sync.git
+  # SSH：生成密钥并把公钥加到托管站
+  ssh-keygen -t ed25519 -C "dsh-sync"
+  ```
+- 代理：默认自动读取 Windows 系统代理；也可填写 `http://127.0.0.1:7890` 这类地址。
+
+### 跨机搬家
+
+1. 旧电脑：跨机搬家 → 导出 → 勾选工作区 → 选目标系统 → 开始导出 → 得到 `.dshmig`；
+2. 传到新电脑（U 盘/网盘/局域网）；
+3. 新电脑：跨机搬家 → 导入 → 选目录 → 勾包 → 导入前体检 → 开始导入；
+4. 完全退出 DSH 再打开，侧栏与会话列表刷新。
+
+### 本地迁移
+
+1. 选择源 home 与目标 home（下拉带软件名），目标根目录默认软件工作区目录；
+2. 预演：勾选工作区/会话；
+3. 开始迁移 → 完成后按提示重启目标端 DSH；
+4. 如需回退：同一页面的「可回退的备份」列表。
+
+---
+
+## Agent 工具（9 个）
+
+| 工具 | 说明 |
+| --- | --- |
+| `workspace_relocate_status` | 只读盘点本机 DSH 数据目录、工作区、会话与归属问题 |
+| `workspace_relocate_plan` | 预演本机迁移（不写盘） |
+| `workspace_relocate_apply` | 执行迁移（需 `confirm: true`） |
+| `workspace_relocate_verify` | 按 DSH 归属规则校验 home |
+| `workspace_relocate_backups` | 列出迁移备份 |
+| `workspace_relocate_rollback` | 从备份回退 |
+| `sync_status` | 只读：同步配置、上次结果、冲突数、其他设备回执 |
+| `sync_preview` | 只读：待同步的会话/登记表/附件变更统计 |
+| `sync_doctor` | 只读：Git/Node/工作树/配置/远端诊断 |
+
+只读工具不联网、不写盘、不返回会话正文。
+
+---
+
+## HTTP 接口
+
+所有接口都在本插件命名空间 `/workspace-relocate/api/**`，成功 `{ ok: true, data }`，失败 `{ ok: false, error: { code, message } }`。写操作需要 `confirm: true`。
+
+| 分组 | 接口 |
+| --- | --- |
+| 本地迁移 | `GET /status`、`GET /roots`、`GET /browse`、`POST /plan`、`POST /apply`、`POST /verify`、`GET /backups`、`POST /rollback` |
+| 跨机搬家（导出） | `GET /export/inventory`、`POST /export/scan`、`POST /export/run`、`POST /export/update` |
+| 跨机搬家（导入） | `POST /import/scan`、`POST /import/preview`、`POST /import/run`、`POST /import/rollback` |
+| 会话路径 | `GET /sessions`、`POST /sessions/apply`、`POST /sessions/workspace-apply`、`POST /sessions/reconcile` |
+| 持续同步 | `GET /sync/status`、`POST /sync/config`、`POST /sync/run`、`POST /sync/offline`、`GET /sync/preview`、`GET /sync/doctor`、`GET /sync/onboarding`、`POST /sync/github/connect`、`GET /sync/conflicts`、`POST /sync/conflicts/detail`、`POST /sync/conflicts/restore`、`POST /sync/conflicts/create-session`、`GET /sync/backups`、`POST /sync/backups/restore`、`POST /sync/cancel`、`POST /sync/cleanup`、`GET /sync/settings/version`、`POST /sync/settings/clear` |
+| 通用 | `GET /tasks?id=`、`GET /places`、`GET /capabilities`、`GET /update-check`、`POST /update` |
+
+---
+
+## 配置与数据位置
+
+**同步配置**：`~/.dsh/workspace-relocate-sync.json`（首次会沿用旧 `dsh-sync.json` 的 remote/branch/enabled，只读不覆盖）。
+
+```json
+{
+  "remote": "https://github.com/<you>/dsh-sync.git",
+  "branch": "main",
+  "enabled": true,
+  "remoteMode": "auto-github",
+  "proxy": "",
+  "autoPullOnStart": true,
+  "autoPushOnExit": true,
+  "instructions": false,
+  "projectConflictStrategy": "keep-both",
+  "scope": { "sessions": true, "attachments": true, "settings": false, "projects": false },
+  "workspacePaths": {},
+  "settingsPaths": []
+}
+```
+
+| 目录 | 用途 |
+| --- | --- |
+| `~/.dsh/sync/work` | 同步用的隔离 Git 工作树 |
+| `~/.dsh/sync/backup-<时间>` | 每次应用远端前的本机备份 |
+| `~/.dsh/sync-conflicts/` | 冲突原件（含 `.json` 定位元数据） |
+| `~/.dsh/sync/restore-<时间>` | 还原备份前的当前内容快照 |
+| `~/.dsh/migrations/` | 默认导出位置（`.dshmig`） |
+| `~/.dsh/trash/` | 导入撤销移入的会话/项目 |
+
+---
+
+## 架构
+
+```
+index.js                     插件入口：挂载引擎、注册路由与工具、启动/退出同步
+lib/engine.js                本地迁移引擎与 DSH 会话格式工具
+lib/host/routes.js           HTTP 契约路由
+lib/host/tools.js            9 个 Agent 工具
+lib/host/guard.js            同源/JSON/体积校验与统一错误信封
+lib/host/upstream/           内部 RPC 与适配层（migrate / sync）
+lib/host/sync-engine/        自研同步引擎
+  config.js / git.js / snapshot.js / maintenance.js / onboarding.js / index.js
+lib/host/vendors.js          合入的上游宿主引擎挂载（仅内部）
+lib/migrate/                 跨机搬家引擎（上游原样，MIT）
+client.src.js                浏览器端 UI 源码
+scripts/build-client.mjs     构建：client.src.js → client.js
+```
+
+上游 dsh-workspace-migrate 的宿主引擎作为「跨机搬家」的内部实现被适配层调用；持续同步已完全由本插件自研引擎实现，不再依赖上游 chatsync。
+
+---
+
+## 安全与限制
+
+- **私有校验 fail-closed**：HTTPS 地址匿名可读 → 拒绝；无法确认（网络/证书/超时）→ 拒绝上传；SSH/本地路径跳过匿名校验（需自行确认权限）；
+- **不迁移凭据**：`~/.dsh/.credentials.yaml` 不参与迁移；新机器需重新登录；
+- **不执行安装**：插件清单只是文字说明；
+- **设置投影限制**：DSH 设置主要存于浏览器 localStorage，文件侧仅有 `desktop/settings.json`，因此只支持「可配置白名单」；
+- **会话代际**：DSH 只认 `session.v4.jsonl.zstd`；非规范代际文件（如 v5）作为历史版本另存，不写入会话目录；
+- **单文件上限**：跨机搬家 4 GiB（ZIP32）；同步对 >100 MiB 的项目/附件跳过并告警，会话日志告警但仍同步；
+- **重启要求**：宿主插件在 DSH 启动时加载，更新或迁移后需要完全退出再打开。
+
+---
+
+## 常见问题
+
+| 现象 | 处理 |
+| --- | --- |
+| 更新后页面报 404 | 宿主仍是旧版本：完全退出 DSH（含托盘）再打开 |
+| 「未取到合入面板 / 页面渲染出错」 | 页面会显示真实错误；重启后仍复现请附错误文本提 issue |
+| GitHub 默认仓库连不上 | 先 `gh auth login`，再点「使用默认仓库并继续」；代理在页面填写或确保系统代理可用 |
+| 同步提示「无法确认仓库私有状态」 | 网络/证书/权限问题，或仓库实际为公开；修复后重试 |
+| 冲突太多 | 先在「冲突原件」里「对比」再决定「还原 / 另建会话」 |
+| 行尾告警（LF/CRLF） | 运行 `pwsh -File scripts/normalize-eol.ps1` |
+
+---
+
+## 开发
+
+```bash
+# 修改客户端 UI 后重新构建
+node scripts/build-client.mjs
+
+# 行尾统一（Windows）
 pwsh -File scripts/normalize-eol.ps1
 ```
 
-- 写文件时请使用 LF（PowerShell 的 `ConvertTo-Json` 默认 CRLF，写入前需替换）。
-### v0.10.8：同步状态总览卡片
+设计文档：
 
-同步页顶部改为完整状态卡片，替代原来只有「模式 / 远端」的一行：
+- [迁移工作台 UI 设计](docs/DESIGN-UI.md)
+- [契约与界面方案](docs/DESIGN-API-UI.md)
+- [自研同步引擎设计](docs/DESIGN-SYNC.md)
+- [实现细节](docs/DETAIL.md)
 
-- 模式（自动/手动）、远端（未配置时黄色告警）、分支；
-- GitHub CLI 状态：检测中 / 未安装 / 未登录 / 已登录（账号）；
-- 冲突原件数量、设备 id（前 8 位）；
-- 上次同步：时间、拉取文件数、冲突数、是否推送；从未同步时给出下一步提示；
-- 其他设备回执（最多 3 条，过期会标注）。
+---
+
+## 鸣谢
+
+本插件合入了两个上游插件的代码（均为 MIT，源码保留在 `lib/` 下并保留各自 LICENSE）：
+
+| 上游 | 作者 | 在本插件中的角色 |
+| --- | --- | --- |
+| [dsh-workspace-migrate](https://github.com/lij0000-arch/dsh-workspace-migrate) | [lij0000-arch](https://github.com/lij0000-arch) | 跨机搬家的导出/导入引擎（`.dshmig`、会话重建、会话路径） |
+| [dsh-chatsync](https://github.com/dpskk2/dsh-chatsync) | [dpskk2](https://github.com/dpskk2) | 持续同步的行为参考（私有仓库、冲突处理、恢复）；宿主引擎已被本插件自研实现替换 |
+
+---
+
+## License
+
+[MIT](LICENSE) © dsh-workspace-relocate contributors
