@@ -445,15 +445,13 @@ window.__ModuleLoader__.load({
       }
 
       if (!inv) {
-        return h('div', { className: 'wrel-card' },
-          h('h2', null, '导出（旧电脑）'),
+        return h('div', null,
           h('p', { className: 'wrel-muted' }, error ? ('读取工作区失败：' + error) : '正在读取工作区…'));
       }
 
       const result = task && task.state === 'done' ? task.result : null;
 
-      return h('div', { className: 'wrel-card' },
-        h('h2', null, '导出（旧电脑）'),
+      return h('div', null,
         h('p', { className: 'wrel-hint' }, '勾选要带走的工作区，导出为每项目一个 .dshmig（ZIP），连同项目文件一起打包。'),
         h('div', { className: 'wrel-row', style: { marginBottom: 8 } },
           h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => setSelected(workspaces.map((workspace) => workspace.id)) }, '全选'),
@@ -499,11 +497,171 @@ window.__ModuleLoader__.load({
           + (result.largeFiles && result.largeFiles.length ? '；' + result.largeFiles.length + ' 个超限文件已放入 .large 目录' : '')) : null);
     }
 
+    const VERDICT_LABEL = {
+      new: ['本机没有 · 将导入', 'ok'],
+      update: ['包内更新 · 可追加', 'ok'],
+      diverge: ['两边都有新增', 'warn'],
+      same: ['完全一致 · 跳过', ''],
+      unreadable: ['本机会话无法读取', 'warn'],
+      missing: ['源端缺失', 'bad'],
+    };
+    const DECISION_LABEL = { append: '追加', diverge: '作为分叉', skip: '跳过' };
+
+    function ImportView() {
+      const [dir, setDir] = useState('');
+      const [rootDir, setRootDir] = useState('');
+      const [packs, setPacks] = useState([]);
+      const [selected, setSelected] = useState([]);
+      const [preview, setPreview] = useState(null);
+      const [decisions, setDecisions] = useState({});
+      const [includeFiles, setIncludeFiles] = useState(true);
+      const [overwriteFiles, setOverwriteFiles] = useState(false);
+      const [rewritePaths, setRewritePaths] = useState(true);
+      const [task, setTask] = useState(null);
+      const [busy, setBusy] = useState('');
+      const [error, setError] = useState(null);
+      const [rolledBack, setRolledBack] = useState(null);
+      const alive = useRef(true);
+
+      useEffect(() => {
+        alive.current = true;
+        return () => { alive.current = false; };
+      }, []);
+
+      async function scan() {
+        setError(null); setBusy('scan'); setPreview(null);
+        try {
+          const data = await postJson('/import/scan', { dir: dir.trim() });
+          setPacks(data.packs || []);
+          setSelected((data.packs || []).map((pack) => pack.path));
+        } catch (e) { setError(e.message); }
+        finally { setBusy(''); }
+      }
+
+      async function check() {
+        setError(null); setBusy('check');
+        try {
+          const data = await postJson('/import/preview', { paths: selected, rootDir: rootDir.trim(), remap: {} });
+          setPreview(data);
+          setDecisions((current) => {
+            const next = { ...current };
+            for (const item of data.items || []) {
+              if ((item.action === 'update' || item.action === 'diverge') && !next[item.sessionId]) next[item.sessionId] = 'append';
+            }
+            return next;
+          });
+        } catch (e) { setError(e.message); }
+        finally { setBusy(''); }
+      }
+
+      async function run() {
+        setError(null); setBusy('run'); setTask(null); setRolledBack(null);
+        try {
+          const started = await postJson('/import/run', {
+            confirm: true, paths: selected, rootDir: rootDir.trim(), remap: {},
+            includeFiles, overwriteFiles, rewritePaths, decisions,
+          });
+          for (let attempt = 0; attempt < 900; attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 800));
+            if (!alive.current) return;
+            const current = await call('/tasks?id=' + encodeURIComponent(started.taskId));
+            setTask(current);
+            if (current.state !== 'running') break;
+          }
+        } catch (e) { setError(e.message); }
+        finally { setBusy(''); }
+      }
+
+      async function rollback() {
+        if (!window.confirm('撤销上一次导入（移除本次导入的会话与工作区登记）？')) return;
+        setBusy('rollback'); setError(null);
+        try { setRolledBack(await postJson('/import/rollback', { confirm: true })); }
+        catch (e) { setError(e.message); }
+        finally { setBusy(''); }
+      }
+
+      const results = task && task.state === 'done' ? task.result : null;
+      const comparable = (preview && preview.items ? preview.items : []).filter((item) => item.action === 'update' || item.action === 'diverge');
+
+      return h('div', null,
+        h('p', { className: 'wrel-hint' }, '在新电脑上：选目录 → 勾选迁移包 → 导入前体检 → 开始导入；完成后需完全退出 DSH 再打开。'),
+        h('div', { className: 'wrel-field' },
+          h('label', null, '迁移包所在目录'),
+          h(DirPicker, { value: dir, onChange: setDir, placeholder: 'E:\\导出' })),
+        h('div', { className: 'wrel-row', style: { marginBottom: 12 } },
+          h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: scan }, busy === 'scan' ? '扫描中…' : '扫描目录'),
+          h('span', { className: 'wrel-muted' }, packs.length ? ('找到 ' + packs.length + ' 个迁移包') : '')),
+        packs.length ? h('div', { className: 'wrel-scroll' },
+          h('table', { className: 'wrel-table' },
+            h('thead', null, h('tr', null, h('th', null, ''), h('th', null, '迁移包'), h('th', null, '会话'), h('th', null, '体积'), h('th', null, '状态'))),
+            h('tbody', null, packs.map((pack) => h('tr', { key: pack.path },
+              h('td', null, h('input', {
+                type: 'checkbox',
+                checked: selected.includes(pack.path),
+                onChange: (event) => setSelected((current) => event.target.checked ? [...current, pack.path] : current.filter((path) => path !== pack.path)),
+              })),
+              h('td', null, pack.name),
+              h('td', null, String(pack.sessionCount || 0)),
+              h('td', null, formatBytes(pack.bytes)),
+              h('td', null, h('span', { className: 'wrel-badge', 'data-tone': pack.overlap && pack.overlap.existing ? 'warn' : 'ok' },
+                pack.overlap && pack.overlap.existing ? ('部分已存在 ' + pack.overlap.existing + '/' + pack.overlap.total) : '可导入'))))))
+        ) : null,
+        h('div', { className: 'wrel-field', style: { marginTop: 12 } },
+          h('label', null, '导入到（留空用原路径）'),
+          h(DirPicker, { value: rootDir, onChange: setRootDir, placeholder: 'D:\\目标目录' })),
+        h('div', { className: 'wrel-row', style: { marginBottom: 12 } },
+          h('label', { className: 'wrel-check', style: { margin: 0 } },
+            h('input', { type: 'checkbox', checked: includeFiles, onChange: (event) => setIncludeFiles(event.target.checked) }),
+            h('span', null, '同时导入项目文件')),
+          h('label', { className: 'wrel-check', style: { margin: 0 } },
+            h('input', { type: 'checkbox', checked: overwriteFiles, onChange: (event) => setOverwriteFiles(event.target.checked) }),
+            h('span', null, '目标目录非空时仍覆盖')),
+          h('label', { className: 'wrel-check', style: { margin: 0 } },
+            h('input', { type: 'checkbox', checked: rewritePaths, onChange: (event) => setRewritePaths(event.target.checked) }),
+            h('span', null, '重写对话里的旧路径'))),
+        h('div', { className: 'wrel-row' },
+          h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy || selected.length === 0, onClick: check }, busy === 'check' ? '体检中…' : '导入前体检'),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy || selected.length === 0, onClick: run }, busy === 'run' ? '导入中…' : '开始导入')),
+        preview ? h('div', { className: 'wrel-summary', style: { marginTop: 10 } },
+          h('span', null, '会话 ', h('b', null, preview.sessions)),
+          h('span', null, '附件引用 ', h('b', null, preview.attachments)),
+          h('span', null, '缺失 ', h('b', null, preview.missing))) : null,
+        preview && preview.warnings && preview.warnings.length
+          ? h('p', { className: 'wrel-muted' }, preview.warnings.join(' ')) : null,
+        comparable.length ? h('div', { className: 'wrel-scroll', style: { marginTop: 10 } },
+          h('table', { className: 'wrel-table' },
+            h('thead', null, h('tr', null, h('th', null, '会话'), h('th', null, '本机/包内'), h('th', null, '处理'))),
+            h('tbody', null, comparable.map((item) => {
+              const label = VERDICT_LABEL[item.action] || [item.action, ''];
+              return h('tr', { key: item.sessionId },
+                h('td', null, item.title),
+                h('td', null, (item.localEvents || 0) + ' / ' + (item.packEvents || 0) + ' 条事件'),
+                h('td', null, h('span', { className: 'wrel-badge', 'data-tone': label[1] }, label[0]), ' ',
+                  h('select', {
+                    className: 'wrel-select', style: { width: 'auto', display: 'inline-block', marginLeft: 6 },
+                    value: decisions[item.sessionId] || 'append',
+                    onChange: (event) => setDecisions((current) => ({ ...current, [item.sessionId]: event.target.value })),
+                  }, Object.entries(DECISION_LABEL).map(([value, text]) => h('option', { key: value, value }, text)))));
+            })))) : null,
+        h(TaskProgress, { task }),
+        results ? h('div', { className: 'wrel-ok', style: { marginTop: 10 } },
+          '导入完成：导入 ' + (results.imported ?? 0) + ' · 更新 ' + (results.updated ?? 0) + ' · 分叉 ' + (results.diverged ?? 0)
+          + ' · 跳过 ' + (results.skipped ?? 0) + ' · 重写路径 ' + (results.rewrittenPaths ?? 0)
+          + '。请完全退出 DSH 再打开，侧栏与会话列表才会刷新。') : null,
+        rolledBack ? h('p', { className: 'wrel-muted' }, '已撤销：移除会话 ' + rolledBack.sessions + ' 个、工作区 ' + rolledBack.workspaces + ' 个。') : null,
+        results ? h('div', { className: 'wrel-row', style: { marginTop: 8 } },
+          h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: rollback }, busy === 'rollback' ? '撤销中…' : '撤销本次导入')) : null);
+    }
+
     function MigratePanel() {
+      const [sub, setSub] = useState('export');
       return h('div', { className: 'wrel-card' },
         h('h2', null, '跨机搬家'),
         h('p', { className: 'wrel-hint' }, '把工作区、项目成果与对话内容打包带走，在新电脑上还原。导出在旧电脑做，导入在新电脑做。'),
-        h(ExportView));
+        h('div', { className: 'wrel-tabs', style: { margin: '8px 0 14px' } },
+          h('button', { className: 'wrel-tab', type: 'button', 'data-active': sub === 'export', onClick: () => setSub('export') }, '导出（旧电脑）'),
+          h('button', { className: 'wrel-tab', type: 'button', 'data-active': sub === 'import', onClick: () => setSub('import') }, '导入（新电脑）')),
+        sub === 'export' ? h(ExportView) : h(ImportView));
     }
 
     // 合入面板的统一入口：上游组件被构建层拦截后收在 window.__WREL_VENDOR_VIEWS__，
