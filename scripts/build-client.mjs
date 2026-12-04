@@ -25,10 +25,10 @@ function extractFactory(source, label) {
 }
 
 const own = extractFactory(read('client.src.js'), 'client.src.js');
-const migrate = extractFactory(read('lib/vendored/migrate/client.js'), 'lib/vendored/migrate/client.js');
-const chatsync = extractFactory(read('lib/vendored/chatsync/lib/client.js'), 'lib/vendored/chatsync/lib/client.js');
+const migrate = extractFactory(read('lib/migrate/client.js'), 'lib/migrate/client.js');
+const chatsync = extractFactory(read('lib/chatsync/lib/client.js'), 'lib/chatsync/lib/client.js');
 
-const out = `// 由 scripts/build-client.mjs 生成；请修改 client.src.js 或 lib/vendored/ 后重新构建。
+const out = `// 由 scripts/build-client.mjs 生成；请修改 client.src.js 或 lib/migrate、lib/chatsync 后重新构建。
 // 组成：本插件 UI + 合入的 dsh-workspace-migrate（lij0000-arch）与 dsh-chatsync（dpskk2）浏览器端。
 window.__ModuleLoader__.load({
   id: 'dsh-workspace-relocate',

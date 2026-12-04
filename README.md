@@ -103,7 +103,7 @@ dsh plugin --profile <profile> add github:Aj-LLY/dsh-relocate
 接口：`GET /workspace-relocate/api/capabilities`、`POST /workspace-relocate/api/capabilities/install { id, confirm: true }`（安装后自动写入 profile 的 `dsh.profile.bundles`，重启生效）。
 ## 鸣谢
 
-本插件的「跨机搬家」与「持续同步」是**合入上游代码**实现的，两者均为 MIT，源码原样保留在 `lib/vendored/`（各自的 LICENSE 同时保留）：
+本插件的「跨机搬家」与「持续同步」是**合入上游代码**实现的，两者均为 MIT，源码原样保留在 `lib/migrate/`、`lib/chatsync/`（各自的 LICENSE 同时保留）：
 
 | 上游插件 | 作者 | 在本插件中的角色 | 链接 |
 | --- | --- | --- | --- |
@@ -118,8 +118,8 @@ dsh plugin --profile <profile> add github:Aj-LLY/dsh-relocate
 index.js             宿主入口：本地迁移引擎 + 挂载两个上游宿主端
 client.src.js        本插件 UI（本地迁移页、标签页）
 client.js            构建产物：本插件 UI + 两个上游浏览器端（scripts/build-client.mjs 生成）
-lib/vendored/migrate/   dsh-workspace-migrate（原样，MIT）
-lib/vendored/chatsync/  dsh-chatsync（原样，MIT）
+lib/migrate/            dsh-workspace-migrate（原样，MIT）
+lib/chatsync/           dsh-chatsync（原样，MIT）
 ```
 
 - 上游宿主端通过 `ctx.inject(<其 inject 列表>)` 在同一个宿主上下文里 `apply`；
@@ -157,3 +157,8 @@ scripts/build-client.mjs 把 UI 与上游浏览器端合成 client.js
 - 上游代码从 `vendor/` 移到 `lib/vendored/`（仍是原样 MIT 代码与 LICENSE），成为插件代码的一部分，可直接增删改查；
 - 上游 UI 挂载时对 `ctx.get(...)` 做了 try/catch 兼容（cordis 对未 inject 的服务会抛错，之前导致「跨机搬家」面板取不到）；
 - 合入面板挂载失败时，页面会显示真实错误文本（`window.__WREL_VENDOR_ERRORS__`），而不是只提示"未取到"。
+### v0.5.3：代码并入 lib、去掉跳转入口、更新检查改为手动
+
+- 两个上游代码目录改为 `lib/migrate/`、`lib/chatsync/`（原样 MIT + LICENSE），与 `lib/host/`、`lib/engine.js` 同级，属于插件自身代码，可直接修改；
+- 页面不再提供「打开设置页 / 打开独立页面」按钮：所有配置都在当前标签内；
+- 打开页面不再自动访问网络：版本信息取自本地 `/status`，只有点「检查更新」才会执行 `git ls-remote`。

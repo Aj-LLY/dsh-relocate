@@ -1,4 +1,4 @@
-// 由 scripts/build-client.mjs 生成；请修改 client.src.js 或 lib/vendored/ 后重新构建。
+// 由 scripts/build-client.mjs 生成；请修改 client.src.js 或 lib/migrate、lib/chatsync 后重新构建。
 // 组成：本插件 UI + 合入的 dsh-workspace-migrate（lij0000-arch）与 dsh-chatsync（dpskk2）浏览器端。
 window.__ModuleLoader__.load({
   id: 'dsh-workspace-relocate',
@@ -251,12 +251,10 @@ window.__ModuleLoader__.load({
             h('span', { className: 'wrel-badge', 'data-tone': 'ok' }, '已内置'),
             h('span', { className: 'wrel-badge' }, cap.needs)),
           h('p', { className: 'wrel-hint', style: { margin: 0 } }, cap.summary),
-          h('p', { className: 'wrel-muted', style: { margin: 0 } }, sourceLine + '；入口：' + cap.entryHint),
-          h('div', { className: 'wrel-cap-actions' },
-            cap.installed
-              ? h('span', { className: 'wrel-muted' }, '另外检测到独立安装的 ' + cap.package + ' v' + cap.version + '，为避免重复，内置副本已让位。')
-              : null,
-            h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', onClick: () => props.onOpen(cap) }, cap.panelKey ? '打开独立页面' : '打开设置页')),
+          h('p', { className: 'wrel-muted', style: { margin: 0 } }, sourceLine + '，已内嵌在下方。'),
+          cap.installed
+            ? h('p', { className: 'wrel-muted', style: { margin: 0 } }, '另外检测到独立安装的 ' + cap.package + ' v' + cap.version + '，为避免重复，内置副本已让位。')
+            : null,
           h('div', { className: 'wrel-vendor' }, vendorView(cap)),
           props.message ? h('p', { className: 'wrel-muted', style: { margin: 0 } }, props.message) : null));
     }
@@ -406,7 +404,6 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         refreshStatus().catch((e) => setError(e.message));
-        loadUpdate();
         getCapabilities().then((data) => setCaps(data.capabilities || [])).catch(() => { /* 旧宿主没有该接口 */ });
       }, []);
 
