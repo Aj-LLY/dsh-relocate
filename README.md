@@ -73,3 +73,11 @@ dsh plugin --profile <profile> add github:Aj-LLY/dsh-relocate
 
 - 迁移页外层容器占满主区高度并启用纵向滚动（`wrel-page`），内容再居中在 `wrel-wrap` 里；长页面可以滚动到「开始迁移」按钮，右侧会出现滚动条。
 - 侧栏入口与设置分节统一改名为「工作区迁移」。
+### 目标根目录（v0.2.4）
+
+「目标根目录」不再写死：默认取**目标端软件的默认工作区目录**（`default-workspace` 的父目录，例如官方端是 `~\Documents\deepseek-harness`），并列出该 home 里已有工作区所在的目录作为候选。也可以选「手动选择目录…」：
+
+- 直接输入路径；或
+- 点「浏览…」用内置目录浏览器（盘符 → 逐级进入，可「上一级」「选此目录」）。
+
+新增宿主接口：`GET /workspace-relocate/api/roots?home=` 与 `GET /workspace-relocate/api/browse?path=`。

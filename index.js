@@ -21,6 +21,8 @@ import {
   verifyHome,
   listBackups,
   resolveCurrentHome,
+  workspaceRoots,
+  listDirectories,
 } from './lib/engine.js';
 
 const name = 'dsh-workspace-relocate';
@@ -209,6 +211,22 @@ function registerRelocateRoutes(ctx, log) {
       path: '/workspace-relocate/api/update-check',
       handler: guard(async (_req, res) => {
         sendJson(res, 200, { ok: true, data: checkUpdate() });
+      }),
+    },    {
+      method: 'GET',
+      path: '/workspace-relocate/api/roots',
+      handler: guard(async (req, res) => {
+        const url = new URL(req.url || '/', 'http://localhost');
+        const home = url.searchParams.get('home') || '';
+        sendJson(res, 200, { ok: true, data: { home, roots: workspaceRoots(home) } });
+      }),
+    },
+    {
+      method: 'GET',
+      path: '/workspace-relocate/api/browse',
+      handler: guard(async (req, res) => {
+        const url = new URL(req.url || '/', 'http://localhost');
+        sendJson(res, 200, { ok: true, data: listDirectories(url.searchParams.get('path') || '') });
       }),
     },
     {

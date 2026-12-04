@@ -26,6 +26,8 @@ window.__ModuleLoader__.load({
     const applyRelocate = (body) => postJson('/apply', body);
     const verifyHome = (home) => postJson('/verify', { home });
     const listBackups = (home) => call('/backups' + (home ? '?home=' + encodeURIComponent(home) : ''));
+    const getRoots = (home) => call('/roots' + (home ? '?home=' + encodeURIComponent(home) : ''));
+    const browse = (dir) => call('/browse' + (dir ? '?path=' + encodeURIComponent(dir) : ''));
     const rollback = (body) => postJson('/rollback', body);
 
     const CONTENT_LABEL = {
@@ -104,6 +106,10 @@ window.__ModuleLoader__.load({
 .wrel-select:focus{outline:2px solid #4d6bfe33;border-color:#4d6bfe}
 .wrel-scroll{max-height:52vh;overflow-y:auto;overflow-x:hidden;border:1px solid var(--dsw-alias-border-1,#e3e7ec);border-radius:10px;padding:2px 10px;margin:6px 0 14px}
 .wrel-scroll table{margin:4px 0}
+.wrel-picker{border:1px solid var(--dsw-alias-border-1,#d3d9e2);border-radius:10px;padding:10px 12px;margin:8px 0 4px;background:var(--dsw-alias-bg-2,#fafbfc)}
+.wrel-picker-list{max-height:220px;overflow-y:auto;margin-top:8px;display:flex;flex-direction:column;gap:2px}
+.wrel-dir{text-align:left;border:0;background:transparent;padding:6px 8px;border-radius:6px;font-size:13px;cursor:pointer;color:inherit;font-family:inherit}
+.wrel-dir:hover{background:var(--dsw-alias-bg-3,#eef1f6);color:#2f56d8}
 .wrel-nav-icon{display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;cursor:pointer}
 `;
 
@@ -151,6 +157,37 @@ window.__ModuleLoader__.load({
         home.hasStore
           ? (home.workspaceCount + ' 个工作区 / ' + home.sessionCount + ' 个会话' + (home.lastUsedAt ? ' · 最后使用 ' + formatTime(home.lastUsedAt) : ''))
           : '没有工作区登记（storages/workspace.json）')));
+    }
+
+    function RootField(props) {
+      const value = props.value || '';
+      const inList = (props.roots || []).some((root) => norm(root.path) === norm(value));
+      return h('div', { className: 'wrel-field' },
+        h('label', null, '目标根目录（复制出来的工作区放在这里）'),
+        props.manual
+          ? h('div', { className: 'wrel-row' },
+            h('input', {
+              value,
+              spellCheck: false,
+              style: { flex: '1 1 320px' },
+              placeholder: 'C:\\Users\\<你>\\Documents\\deepseek-harness',
+              onChange: (event) => props.onChange(event.target.value),
+            }),
+            h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: props.onBrowse }, '浏览…'),
+            h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: props.onSelect }, '改回推荐'))
+          : h('select', {
+            className: 'wrel-select',
+            value: inList ? value : '',
+            onChange: (event) => {
+              if (event.target.value === '__manual__') props.onManual();
+              else props.onChange(event.target.value);
+            },
+          },
+            h('option', { value: '' }, '请选择目录…'),
+            (props.roots || []).map((root) => h('option', { key: root.path, value: root.path }, root.label + ' — ' + root.path)),
+            h('option', { value: '__manual__' }, '手动选择目录…')),
+        h('div', { className: 'wrel-muted', style: { marginTop: 4 } },
+          '推荐值来自目标端软件的默认工作区目录；也可以手动输入或用「浏览…」选择。'));
     }
 
     function Steps(props) {
@@ -236,7 +273,7 @@ window.__ModuleLoader__.load({
       const [status, setStatus] = useState(null);
       const [from, setFrom] = useState('');
       const [to, setTo] = useState('');
-      const [targetRoot, setTargetRoot] = useState('C:\\DSH-workspace');
+      const [targetRoot, setTargetRoot] = useState('');
       const [plan, setPlan] = useState(null);
       const [excluded, setExcluded] = useState([]);
       const [selection, setSelection] = useState({});
@@ -252,6 +289,10 @@ window.__ModuleLoader__.load({
       const [checkingUpdate, setCheckingUpdate] = useState(false);
       const [fromManual, setFromManual] = useState(false);
       const [toManual, setToManual] = useState(false);
+      const [targetManual, setTargetManual] = useState(false);
+      const [roots, setRoots] = useState([]);
+      const [pickerOpen, setPickerOpen] = useState(false);
+      const [pickerData, setPickerData] = useState(null);
 
       const loadUpdate = useCallback(async () => {
         setCheckingUpdate(true);
@@ -273,6 +314,23 @@ window.__ModuleLoader__.load({
         refreshStatus().catch((e) => setError(e.message));
         loadUpdate();
       }, []);
+
+      useEffect(() => {
+        if (!to) return undefined;
+        let alive = true;
+        const fallback = [{ kind: 'fallback', path: 'C:\\DSH-workspace', label: '默认目标目录' }];
+        getRoots(to).then((data) => {
+          if (!alive) return;
+          const list = (data.roots && data.roots.length) ? data.roots : fallback;
+          setRoots(list);
+          setTargetRoot((current) => current || ((list[0] && list[0].path) || ''));
+        }).catch(() => {
+          if (!alive) return;
+          setRoots(fallback);
+          setTargetRoot((current) => current || fallback[0].path);
+        });
+        return () => { alive = false; };
+      }, [to]);
 
       const selectedWorkspaces = useMemo(() => (plan ? plan.workspaces.filter((w) => !excluded.includes(w.title)) : []), [plan, excluded]);
       const selectedSessionIds = useMemo(() => {
@@ -307,6 +365,16 @@ window.__ModuleLoader__.load({
           const list = workspace ? workspace.sessions.filter((s) => !s.action) : [];
           return { ...current, [title]: Object.fromEntries(list.map((s) => [s.sessionId, value])) };
         });
+      }
+
+      async function openPicker(path) {
+        setPickerOpen(true);
+        try { setPickerData(await browse(path || '')); }
+        catch (e) { setError(e.message); }
+      }
+      function chooseDir() {
+        if (pickerData && pickerData.path) { setTargetRoot(pickerData.path); setTargetManual(true); }
+        setPickerOpen(false);
       }
 
       async function runPlan() {
@@ -429,12 +497,40 @@ window.__ModuleLoader__.load({
           onManual: () => setToManual(true),
           onSelect: () => setToManual(false),
         }),
-        h(Field, { label: '目标根目录', value: targetRoot, onChange: setTargetRoot }),
+        h(RootField, {
+          value: targetRoot,
+          roots,
+          manual: targetManual,
+          onChange: setTargetRoot,
+          onManual: () => setTargetManual(true),
+          onSelect: () => setTargetManual(false),
+          onBrowse: () => openPicker(targetRoot || ''),
+        }),
+        pickerOpen ? h('div', { className: 'wrel-picker' },
+          h('div', { className: 'wrel-row' },
+            h('b', null, '选择目录'),
+            h('span', { className: 'wrel-mono' }, (pickerData && pickerData.path) || '此电脑'),
+            pickerData && pickerData.parent
+              ? h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => openPicker(pickerData.parent) }, '上一级')
+              : null,
+            h('button', {
+              className: 'wrel-btn', type: 'button', 'data-small': 'true', 'data-primary': 'true',
+              disabled: !(pickerData && pickerData.path), onClick: chooseDir,
+            }, '选此目录'),
+            h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => setPickerOpen(false) }, '取消')),
+          h('div', { className: 'wrel-picker-list' },
+            (pickerData && pickerData.entries ? pickerData.entries : []).map((entry) => h('button', {
+              key: entry.path,
+              className: 'wrel-dir',
+              type: 'button',
+              onClick: () => openPicker(entry.path),
+            }, entry.name))),
+          pickerData && pickerData.truncated ? h('div', { className: 'wrel-muted' }, '仅显示前 300 项') : null) : null,
         h(HomeList, { homes: status && status.homes ? status.homes : [] }),
         h('div', { className: 'wrel-row', style: { marginTop: 12 } },
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: () => refreshStatus().catch((e) => setError(e.message)) }, '重新检测'),
           h('button', {
-            className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy || !from || !to,
+            className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy || !from || !to || !targetRoot,
             onClick: runPlan,
           }, busy === 'plan' ? '预演中…' : '预演下一步')),
         status ? h('div', { className: 'wrel-muted', style: { marginTop: 12 } },
