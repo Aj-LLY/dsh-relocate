@@ -266,4 +266,14 @@ migrate 引擎用宿主的 `connection` 服务做身份校验；合并挂载时�
 - 代理：配置新增 `proxy`，留空或 `auto` 时自动读取 Windows 系统代理，网络操作（fetch/push/私有校验/gh）统一使用；
 - 新契约：`GET /sync/onboarding`、`POST /sync/github/connect {confirm}`。
 - 本机实测：gh 2.106.1 已安装但未登录，`/sync/onboarding` 返回 `authed:false` 与登录错误原文，`connect` 返回可操作的提示而不是静默失败。
+## 开发约定（换行）
 
+- 仓库使用 `.gitattributes` 统一 LF（PowerShell 脚本除外，CRLF）；
+- 仓库级已设置 `core.autocrlf=false`；
+- 若再次出现 `LF will be replaced by CRLF` / `CRLF will be replaced by LF` 告警，运行：
+
+```powershell
+pwsh -File scripts/normalize-eol.ps1
+```
+
+- 写文件时请使用 LF（PowerShell 的 `ConvertTo-Json` 默认 CRLF，写入前需替换）。
