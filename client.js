@@ -1,4 +1,4 @@
-// 由 scripts/build-client.mjs 生成；请修改 client.src.js 或 vendor/ 后重新构建。
+// 由 scripts/build-client.mjs 生成；请修改 client.src.js 或 lib/vendored/ 后重新构建。
 // 组成：本插件 UI + 合入的 dsh-workspace-migrate（lij0000-arch）与 dsh-chatsync（dpskk2）浏览器端。
 window.__ModuleLoader__.load({
   id: 'dsh-workspace-relocate',
@@ -227,7 +227,11 @@ window.__ModuleLoader__.load({
       const key = cap.id === 'workspace-migrate' ? 'migration' : 'dsh-sync-panel';
       const entry = bucket && bucket[key];
       if (!entry || !entry.component) {
-        return h('p', { className: 'wrel-muted' }, '未取到合入面板（可能被独立安装的上游接管）。');
+        const errors = (typeof window !== 'undefined' && window.__WREL_VENDOR_ERRORS__) || {};
+        const error = errors[cap.package] || errors[cap.id];
+        return h('div', null,
+          h('p', { className: 'wrel-muted' }, '未取到合入面板（可能被独立安装的上游接管）。'),
+          error ? h('pre', { className: 'wrel-mono', style: { whiteSpace: 'pre-wrap', color: '#a11b20', maxHeight: 160, overflow: 'auto' } }, String(error).slice(0, 600)) : null);
       }
       return h(entry.component);
     }
@@ -8161,12 +8165,16 @@ window.__ModuleLoader__.load({
       return new Proxy(ctx, {
         get(target, prop) {
           if (prop === 'locale') {
-            const real = target.locale || (typeof target.get === 'function' ? target.get('locale') : undefined);
+            let real;
+            try { real = target.locale || (typeof target.get === 'function' ? target.get('locale') : undefined); }
+            catch { real = undefined; }
             return real || localeStub;
           }
           if (prop === 'get') {
             return (name) => {
-              const real = typeof target.get === 'function' ? target.get(name) : undefined;
+              let real;
+              try { real = typeof target.get === 'function' ? target.get(name) : undefined; }
+              catch { real = undefined; } // cordis 对未 inject 的服务会抛错
               if (name === 'locale' && !real) return localeStub;
               return real;
             };
@@ -8217,7 +8225,9 @@ window.__ModuleLoader__.load({
             const mod = entry.load(require);
             if (mod && typeof mod.apply === 'function') mod.apply(makeCaptureCtx(vendorCtx(ctx), views[entry.id === 'dsh-workspace-migrate' ? 'migrate' : 'chatsync']));
           } catch (error) {
-            // 上游 UI 失败不应拖垮本插件
+            // 上游 UI 失败不应拖垮本插件，但要把原因留在页面上
+            window.__WREL_VENDOR_ERRORS__ = window.__WREL_VENDOR_ERRORS__ || {};
+            window.__WREL_VENDOR_ERRORS__[entry.id] = (error && (error.stack || error.message)) || String(error);
             if (typeof console !== 'undefined') console.error('[dsh-workspace-relocate] 合入的 ' + entry.id + ' 未能挂载', error);
           }
         }

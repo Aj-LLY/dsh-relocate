@@ -225,7 +225,11 @@ window.__ModuleLoader__.load({
       const key = cap.id === 'workspace-migrate' ? 'migration' : 'dsh-sync-panel';
       const entry = bucket && bucket[key];
       if (!entry || !entry.component) {
-        return h('p', { className: 'wrel-muted' }, '未取到合入面板（可能被独立安装的上游接管）。');
+        const errors = (typeof window !== 'undefined' && window.__WREL_VENDOR_ERRORS__) || {};
+        const error = errors[cap.package] || errors[cap.id];
+        return h('div', null,
+          h('p', { className: 'wrel-muted' }, '未取到合入面板（可能被独立安装的上游接管）。'),
+          error ? h('pre', { className: 'wrel-mono', style: { whiteSpace: 'pre-wrap', color: '#a11b20', maxHeight: 160, overflow: 'auto' } }, String(error).slice(0, 600)) : null);
       }
       return h(entry.component);
     }

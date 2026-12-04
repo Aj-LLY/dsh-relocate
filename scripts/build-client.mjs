@@ -25,10 +25,10 @@ function extractFactory(source, label) {
 }
 
 const own = extractFactory(read('client.src.js'), 'client.src.js');
-const migrate = extractFactory(read('vendor/migrate/client.js'), 'vendor/migrate/client.js');
-const chatsync = extractFactory(read('vendor/chatsync/lib/client.js'), 'vendor/chatsync/lib/client.js');
+const migrate = extractFactory(read('lib/vendored/migrate/client.js'), 'lib/vendored/migrate/client.js');
+const chatsync = extractFactory(read('lib/vendored/chatsync/lib/client.js'), 'lib/vendored/chatsync/lib/client.js');
 
-const out = `// 由 scripts/build-client.mjs 生成；请修改 client.src.js 或 vendor/ 后重新构建。
+const out = `// 由 scripts/build-client.mjs 生成；请修改 client.src.js 或 lib/vendored/ 后重新构建。
 // 组成：本插件 UI + 合入的 dsh-workspace-migrate（lij0000-arch）与 dsh-chatsync（dpskk2）浏览器端。
 window.__ModuleLoader__.load({
   id: 'dsh-workspace-relocate',
@@ -72,12 +72,16 @@ ${chatsync}
       return new Proxy(ctx, {
         get(target, prop) {
           if (prop === 'locale') {
-            const real = target.locale || (typeof target.get === 'function' ? target.get('locale') : undefined);
+            let real;
+            try { real = target.locale || (typeof target.get === 'function' ? target.get('locale') : undefined); }
+            catch { real = undefined; }
             return real || localeStub;
           }
           if (prop === 'get') {
             return (name) => {
-              const real = typeof target.get === 'function' ? target.get(name) : undefined;
+              let real;
+              try { real = typeof target.get === 'function' ? target.get(name) : undefined; }
+              catch { real = undefined; } // cordis 对未 inject 的服务会抛错
               if (name === 'locale' && !real) return localeStub;
               return real;
             };
@@ -128,7 +132,9 @@ ${chatsync}
             const mod = entry.load(require);
             if (mod && typeof mod.apply === 'function') mod.apply(makeCaptureCtx(vendorCtx(ctx), views[entry.id === 'dsh-workspace-migrate' ? 'migrate' : 'chatsync']));
           } catch (error) {
-            // 上游 UI 失败不应拖垮本插件
+            // 上游 UI 失败不应拖垮本插件，但要把原因留在页面上
+            window.__WREL_VENDOR_ERRORS__ = window.__WREL_VENDOR_ERRORS__ || {};
+            window.__WREL_VENDOR_ERRORS__[entry.id] = (error && (error.stack || error.message)) || String(error);
             if (typeof console !== 'undefined') console.error('[dsh-workspace-relocate] 合入的 ' + entry.id + ' 未能挂载', error);
           }
         }
