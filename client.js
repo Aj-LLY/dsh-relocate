@@ -9,6 +9,22 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
 
     const API = '/workspace-relocate/api';
+
+    // 本地缓存：先读缓存立即渲染，后台请求成功后再回写（避免每次打开都等接口）
+    const CACHE_PREFIX = 'wrel.cache.';
+    function readCache(key, fallback) {
+      try {
+        const raw = (typeof window !== 'undefined' && window.localStorage) ? window.localStorage.getItem(CACHE_PREFIX + key) : null;
+        return raw ? JSON.parse(raw) : fallback;
+      } catch { return fallback; }
+    }
+    function writeCache(key, value) {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(value));
+        }
+      } catch { /* 超出配额时忽略 */ }
+    }
     const UPDATE_CACHE_KEY = 'wrel:update-check';
     const UPDATE_CACHE_TTL = 24 * 60 * 60 * 1000;
 
@@ -46,7 +62,7 @@ window.__ModuleLoader__.load({
       }
       return payload.data;
     }
-    const getStatus = () => call('/status');
+    const getStatus = (fresh) => call('/status' + (fresh ? '?fresh=1' : ''));
     const checkUpdate = () => call('/update-check');
     const postJson = (path, body) => call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 600000);
     const planRelocate = (body) => postJson('/plan', body);
@@ -377,7 +393,7 @@ window.__ModuleLoader__.load({
     }
 
     function SyncConfig() {
-      const [form, setForm] = useState(null);
+      const [form, setForm] = useState(() => readCache('syncForm', null));
       const [startup, setStartup] = useState(null);
       const [busy, setBusy] = useState('');
       const [message, setMessage] = useState(null);
@@ -392,7 +408,7 @@ window.__ModuleLoader__.load({
       const [progress, setProgress] = useState(null);
       const [takeover, setTakeover] = useState(false);
       const [onboarding, setOnboarding] = useState(null);
-      const [status, setStatus] = useState(null);
+      const [status, setStatus] = useState(() => readCache('syncStatus', null));
 
       const [loadError, setLoadError] = useState(null);
 
@@ -424,7 +440,7 @@ window.__ModuleLoader__.load({
         setLoadError(null);
         try {
           const data = await call('/sync/status');
-          setForm({
+          const nextForm = {
             remote: data.remote || '',
             branch: data.branch || 'main',
             enabled: data.enabled === true,
@@ -437,10 +453,13 @@ window.__ModuleLoader__.load({
             projectConflictStrategy: data.projectConflictStrategy || 'keep-both',
             remoteMode: data.remoteMode || 'custom',
             proxy: data.proxy || '',
-          });
+          };
+          setForm(nextForm);
+          writeCache('syncForm', nextForm);
           setStartup(data.startup || null);
           setMessage(null);
           setStatus(data);
+          writeCache('syncStatus', data);
           loadSecondary();
         } catch (error) {
           setLoadError(error.message);
@@ -888,7 +907,7 @@ window.__ModuleLoader__.load({
     }
 
     function ExportView() {
-      const [inv, setInv] = useState(null);
+      const [inv, setInv] = useState(() => readCache('exportInventory', null));
       const [selected, setSelected] = useState([]);
       const [targetPlatform, setTargetPlatform] = useState('windows');
       const [outDir, setOutDir] = useState('');
@@ -908,6 +927,7 @@ window.__ModuleLoader__.load({
         try {
           const data = await call('/export/inventory');
           setInv(data);
+          writeCache('exportInventory', data);
           setSelected((data.workspaces || []).map((workspace) => workspace.id));
         } catch (e) { setError(e.message); }
       }, []);
@@ -1415,7 +1435,7 @@ window.__ModuleLoader__.load({
 
     function Page() {
       const [step, setStep] = useState(1);
-      const [status, setStatus] = useState(null);
+      const [status, setStatus] = useState(() => readCache('status', null));
       const [from, setFrom] = useState('');
       const [to, setTo] = useState('');
       const [targetRoot, setTargetRoot] = useState('');
@@ -1450,8 +1470,9 @@ window.__ModuleLoader__.load({
       }, []);
 
       const refreshStatus = useCallback(async () => {
-        const info = await getStatus();
+        const info = await getStatus(true);
         setStatus(info);
+        writeCache('status', info);
         setBackups(info.backups || []);
         setFrom((current) => current || ((info.homes.find((home) => home.hasStore && home.label !== 'current (DSH_HOME)') || info.homes.find((home) => home.hasStore) || {}).path || ''));
         setTo((current) => current || info.currentHome || '');
