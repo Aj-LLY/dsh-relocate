@@ -162,7 +162,16 @@ window.__ModuleLoader__.load({
 .wrel-diff-n{min-width:34px;text-align:right;color:var(--dsw-alias-text-2,#9aa4b2)}
 .wrel-diff-text{flex:1;min-width:0}
 .wrel-diff-changed{background:#fff6e5;border-radius:6px;padding:4px 6px}
-.wrel-nav-icon{display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;cursor:pointer}
+.wrel-status{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px 20px}
+.wrel-status-item{display:flex;flex-direction:column;gap:3px;min-width:0}
+.wrel-status-label{font-size:11px;letter-spacing:.02em;color:var(--dsw-alias-text-2,#8a94a6)}
+.wrel-status-value{font-size:13px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wrel-status-value.wrel-wrap-text{white-space:normal;word-break:break-all}
+.wrel-status-foot{margin-top:10px;padding-top:9px;border-top:1px dashed var(--dsw-alias-border-1,#e3e7ec);display:flex;flex-direction:column;gap:3px}
+.wrel-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 16px}
+.wrel-checks{display:flex;flex-wrap:wrap;gap:10px 22px;margin:4px 0 14px;padding:10px 12px;border:1px solid var(--dsw-alias-border-1,#eef1f4);border-radius:10px;background:var(--dsw-alias-bg-2,#fafbfc)}
+.wrel-checks .wrel-check{margin:0}
+.wrel-section-title{font-size:13px;font-weight:600;margin:16px 0 8px;color:var(--dsw-alias-text-1,#1f2329)}.wrel-nav-icon{display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;cursor:pointer}
 `;
 
     function norm(p) { return String(p || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase(); }
@@ -414,7 +423,7 @@ window.__ModuleLoader__.load({
       }
 
       const lastRun = status && status.lastRun;
-      const ghInfo = status && status.gh;
+      const ghInfo = (status && status.gh) || (onboarding && onboarding.gh) || null;
       const modeLabel = form.enabled ? '自动' : '手动';
       const ghLabel = !ghInfo ? '检测中…' : (!ghInfo.installed ? '未安装' : (ghInfo.authed ? ('已登录 ' + (ghInfo.user || '')) : '未登录'));
       const lastLabel = lastRun
@@ -427,21 +436,32 @@ window.__ModuleLoader__.load({
         ? ('其他设备：' + status.receipts.slice(0, 3).map((receipt) =>
           String(receipt.deviceId).slice(0, 6) + (receipt.expired ? '（已过期）' : ' · ' + (receipt.at ? new Date(receipt.at).toLocaleString() : ''))).join('；'))
         : null;
+      const statusItems = [
+        { label: '模式', value: form.enabled ? '自动（启动/退出同步）' : '手动' },
+        { label: '远端仓库', value: form.remote || '未配置', mono: Boolean(form.remote), warn: !form.remote, wrap: true },
+        { label: '分支', value: form.branch || 'main', mono: true },
+        { label: 'GitHub CLI', value: ghLabel, tone: ghInfo && ghInfo.authed ? 'ok' : 'warn' },
+        { label: '冲突原件', value: String((status && status.conflicts) || 0) },
+        { label: '本机设备', value: status && status.deviceId ? String(status.deviceId).slice(0, 8) : '尚未生成' },
+      ];
       return h('div', null,
-        h('div', { className: 'wrel-card', style: { padding: '10px 12px', marginBottom: 12 } },
-          h('div', { className: 'wrel-summary' },
-            h('span', null, '模式 ', h('b', null, modeLabel)),
-            h('span', null, '远端 ', form.remote
-              ? h('span', { className: 'wrel-mono' }, form.remote)
-              : h('span', { className: 'wrel-badge', 'data-tone': 'warn' }, '未配置')),
-            h('span', null, '分支 ', h('span', { className: 'wrel-mono' }, form.branch || 'main')),
-            h('span', null, 'GitHub CLI ', h('span', { className: 'wrel-muted' }, ghLabel)),
-            h('span', null, '冲突原件 ', h('b', null, String((status && status.conflicts) || 0))),
-            status && status.deviceId
-              ? h('span', null, '设备 ', h('span', { className: 'wrel-mono' }, String(status.deviceId).slice(0, 8)))
-              : null),
-          h('div', { className: 'wrel-muted', style: { marginTop: 4 } }, lastLabel),
-          receiptsLabel ? h('div', { className: 'wrel-muted', style: { marginTop: 4 } }, receiptsLabel) : null),h('div', { className: 'wrel-field' },
+        h('div', { className: 'wrel-card', style: { padding: '12px 14px', marginBottom: 12 } },
+          h('div', { className: 'wrel-section-title', style: { marginTop: 0 } }, '同步状态'),
+          h('div', { className: 'wrel-status' },
+            statusItems.map((item) => h('div', { key: item.label, className: 'wrel-status-item' },
+              h('span', { className: 'wrel-status-label' }, item.label),
+              h('span', {
+                className: 'wrel-status-value' + (item.wrap ? ' wrel-wrap-text' : '') + (item.mono ? ' wrel-mono' : ''),
+                title: item.value,
+              },
+                item.warn ? h('span', { className: 'wrel-badge', 'data-tone': 'warn' }, item.value)
+                  : item.tone ? h('span', { className: 'wrel-badge', 'data-tone': item.tone }, item.value)
+                    : item.value)))),
+          h('div', { className: 'wrel-status-foot' },
+            h('span', { className: 'wrel-muted' }, lastLabel),
+            receiptsLabel ? h('span', { className: 'wrel-muted' }, receiptsLabel) : null)),
+
+        h('div', { className: 'wrel-field' },
           h('label', null, '连接方式'),
           h('select', {
             className: 'wrel-select', value: form.remoteMode,
@@ -476,11 +496,14 @@ window.__ModuleLoader__.load({
             h('pre', { className: 'wrel-mono', style: { whiteSpace: 'pre-wrap', margin: '6px 0' } },
               (onboarding.hints.github || []).join('\n') + '\n\n' + (onboarding.hints.other || []).join('\n')),
             h('ul', { className: 'wrel-muted' }, (onboarding.hints.notes || []).map((note) => h('li', { key: note }, note))))) : null,
-        h(Field, { label: '私有仓库地址（例如 git@github.com:you/dsh-sync.git）', value: form.remote, onChange: (value) => set('remote', value) }),
-        h(Field, { label: '代理（留空自动读取系统代理；也可填 http://127.0.0.1:7890）', value: form.proxy, onChange: (value) => set('proxy', value) }),
-        h(Field, { label: '分支', value: form.branch, onChange: (value) => set('branch', value) }),
-        h(Field, { label: '自动同步间隔（秒）', value: String(form.intervalSeconds), onChange: (value) => set('intervalSeconds', Number(value) || 300) }),
-        h('div', { className: 'wrel-row', style: { marginBottom: 12 } },
+        h('div', { className: 'wrel-form-grid' },
+          h(Field, { label: '私有仓库地址（例如 git@github.com:you/dsh-sync.git）', value: form.remote, onChange: (value) => set('remote', value) }),
+          h(Field, { label: '代理（留空自动读取系统代理）', value: form.proxy, onChange: (value) => set('proxy', value) })),
+        h('div', { className: 'wrel-form-grid' },
+          h(Field, { label: '分支', value: form.branch, onChange: (value) => set('branch', value) }),
+          h(Field, { label: '自动同步间隔（秒）', value: String(form.intervalSeconds), onChange: (value) => set('intervalSeconds', Number(value) || 300) })),
+        h('div', { className: 'wrel-section-title' }, '同步内容与触发'),
+        h('div', { className: 'wrel-checks' },
           h('label', { className: 'wrel-check', style: { margin: 0 } },
             h('input', { type: 'checkbox', checked: form.enabled, onChange: (event) => set('enabled', event.target.checked) }),
             h('span', null, '自动同步')),
@@ -503,6 +526,7 @@ window.__ModuleLoader__.load({
           h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy, onClick: save }, busy === 'save' ? '保存中…' : '保存配置'),
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: runNow }, busy === 'run' ? '同步中…' : '立即同步'),
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: load }, '重新读取')),
+        h('div', { className: 'wrel-section-title' }, '冲突处理'),
         h('div', { className: 'wrel-field' },
           h('label', null, '项目文件冲突处理'),
           h('select', {
