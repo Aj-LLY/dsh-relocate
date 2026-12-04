@@ -96,8 +96,61 @@ window.__ModuleLoader__.load({
 .wrel-sessions{margin:4px 0 12px 8px;padding:10px 12px;border:1px dashed var(--dsw-alias-border-1,#e3e7ec);border-radius:8px;background:var(--dsw-alias-bg-2,#fafbfc)}
 .wrel-sessions table{margin:0}
 .wrel-sessions th,.wrel-sessions td{padding:5px 8px;font-size:12px}
+.wrel-homes{margin:6px 0 2px;display:flex;flex-direction:column;gap:6px}
+.wrel-home{font-size:12px;color:var(--dsw-alias-text-2,#5c6670);border:1px solid var(--dsw-alias-border-1,#eef1f4);border-radius:8px;padding:7px 10px;line-height:1.5}
+.wrel-home b{color:var(--dsw-alias-text-1,#1f2329);font-size:13px}
+.wrel-select{width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid var(--dsw-alias-border-1,#d9dee5);background:var(--dsw-alias-bg-1,#fff);color:inherit;font-size:13px;font-family:inherit}
+.wrel-select:focus{outline:2px solid #4d6bfe33;border-color:#4d6bfe}
+.wrel-scroll{max-height:52vh;overflow-y:auto;overflow-x:hidden;border:1px solid var(--dsw-alias-border-1,#e3e7ec);border-radius:10px;padding:2px 10px;margin:6px 0 14px}
+.wrel-scroll table{margin:4px 0}
 .wrel-nav-icon{display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;cursor:pointer}
 `;
+
+    function norm(p) { return String(p || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase(); }
+
+    function HomePicker(props) {
+      const homes = props.homes || [];
+      const selectedKnown = homes.some((home) => norm(home.path) === norm(props.value));
+      return h('div', { className: 'wrel-field' },
+        h('label', null, props.label),
+        props.manual
+          ? h('input', {
+            value: props.value || '',
+            placeholder: 'C:\\Users\\<你>\\.dsh',
+            spellCheck: false,
+            onChange: (event) => props.onChange(event.target.value),
+          })
+          : h('select', {
+            className: 'wrel-select',
+            value: selectedKnown ? props.value : '',
+            onChange: (event) => {
+              if (event.target.value === '__manual__') props.onManual();
+              else props.onChange(event.target.value);
+            },
+          },
+            h('option', { value: '' }, '请选择…'),
+            homes.map((home) => h('option', { key: home.path, value: home.path },
+              (home.app || 'DSH 数据目录') + ' — ' + home.path + (home.hasStore ? '' : '（无工作区登记）'))),
+            h('option', { value: '__manual__' }, '手动输入路径…')),
+        props.manual
+          ? h('div', { className: 'wrel-row', style: { marginTop: 6 } },
+            h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: props.onSelect }, '改回下拉选择'))
+          : null);
+    }
+
+    function HomeList(props) {
+      const homes = props.homes || [];
+      if (!homes.length) return null;
+      return h('div', { className: 'wrel-homes' }, homes.map((home) => h('div', { key: home.path, className: 'wrel-home' },
+        h('b', null, home.app || 'DSH 数据目录'),
+        home.appVersion ? '（v' + home.appVersion + '）' : '',
+        ' · ',
+        h('span', { className: 'wrel-mono' }, home.path),
+        h('br'),
+        home.hasStore
+          ? (home.workspaceCount + ' 个工作区 / ' + home.sessionCount + ' 个会话' + (home.lastUsedAt ? ' · 最后使用 ' + formatTime(home.lastUsedAt) : ''))
+          : '没有工作区登记（storages/workspace.json）')));
+    }
 
     function Steps(props) {
       const labels = ['1. 选择目录', '2. 预演确认', '3. 执行与校验'];
@@ -196,6 +249,8 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState(null);
       const [updateInfo, setUpdateInfo] = useState(null);
       const [checkingUpdate, setCheckingUpdate] = useState(false);
+      const [fromManual, setFromManual] = useState(false);
+      const [toManual, setToManual] = useState(false);
 
       const loadUpdate = useCallback(async () => {
         setCheckingUpdate(true);
@@ -354,19 +409,35 @@ window.__ModuleLoader__.load({
 
       const stepOne = h('div', { className: 'wrel-card' },
         h('h2', null, '选择源与目标'),
-        h('p', { className: 'wrel-hint' }, '两侧都必须是 DSH 数据目录（含 storages/workspace.json）。目标根目录用来放复制出来的工作区文件。'),
-        h('datalist', { id: 'wrel-homes' }, homeOptions.map((path) => h('option', { key: path, value: path }))),
-        h(Field, { label: '源 home（要从这里迁出）', value: from, onChange: setFrom, list: 'wrel-homes' }),
-        h(Field, { label: '目标 home（迁移到这里）', value: to, onChange: setTo, list: 'wrel-homes' }),
+        h('p', { className: 'wrel-hint' }, '按「软件 + 数据目录」选择，避免两个长得很像的路径混淆。目标根目录用来放复制出来的工作区文件。'),
+        h(HomePicker, {
+          label: '源 home（要从这里迁出）',
+          value: from,
+          homes: status && status.homes ? status.homes : [],
+          manual: fromManual,
+          onChange: setFrom,
+          onManual: () => setFromManual(true),
+          onSelect: () => setFromManual(false),
+        }),
+        h(HomePicker, {
+          label: '目标 home（迁移到这里）',
+          value: to,
+          homes: status && status.homes ? status.homes : [],
+          manual: toManual,
+          onChange: setTo,
+          onManual: () => setToManual(true),
+          onSelect: () => setToManual(false),
+        }),
         h(Field, { label: '目标根目录', value: targetRoot, onChange: setTargetRoot }),
-        h('div', { className: 'wrel-row' },
+        h(HomeList, { homes: status && status.homes ? status.homes : [] }),
+        h('div', { className: 'wrel-row', style: { marginTop: 12 } },
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: () => refreshStatus().catch((e) => setError(e.message)) }, '重新检测'),
           h('button', {
             className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy || !from || !to,
             onClick: runPlan,
           }, busy === 'plan' ? '预演中…' : '预演下一步')),
-        status ? h('div', { className: 'wrel-muted', style: { marginTop: 14 } },
-          '检测到 ' + status.homes.filter((home) => home.hasStore).length + ' 个 DSH 数据目录；当前 home：' + (status.currentHome || '未知')) : null);
+        status ? h('div', { className: 'wrel-muted', style: { marginTop: 12 } },
+          '当前运行：' + ((status.runtime && status.runtime.app) || '未知') + '；检测到 ' + status.homes.filter((home) => home.hasStore).length + ' 个数据目录') : null);
 
       const stepTwo = plan ? h('div', { className: 'wrel-card' },
         h('h2', null, '预演与选择'),
@@ -375,15 +446,16 @@ window.__ModuleLoader__.load({
           h('span', null, '工作区 ', h('b', null, selectedWorkspaces.length), ' / ' + plan.workspaces.length),
           h('span', null, '会话 ', h('b', null, selectedSessionIds.length)),
           h('span', null, '目标根目录 ', h('span', { className: 'wrel-mono' }, plan.targetRoot))),
-        h('table', { className: 'wrel-table' },
-          h('thead', null, h('tr', null,
-            h('th', null, ''),
-            h('th', null, '工作区'),
-            h('th', null, '目标路径'),
-            h('th', null, '会话'),
-            h('th', null, '状态'),
-            h('th', null, ''))),
-          h('tbody', null, planRows)),
+        h('div', { className: 'wrel-scroll' },
+          h('table', { className: 'wrel-table' },
+            h('thead', null, h('tr', null,
+              h('th', null, ''),
+              h('th', null, '工作区'),
+              h('th', null, '目标路径'),
+              h('th', null, '会话'),
+              h('th', null, '状态'),
+              h('th', null, ''))),
+            h('tbody', null, planRows))),
         h('label', { className: 'wrel-check' },
           h('input', { type: 'checkbox', checked: closedClients, onChange: (e) => setClosedClients(e.target.checked) }),
           h('span', null, '我已关闭其它 DSH 客户端（避免它们覆盖目标 home 的注册表）')),
