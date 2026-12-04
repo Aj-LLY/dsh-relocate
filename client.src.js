@@ -337,6 +337,10 @@ window.__ModuleLoader__.load({
           setMessage(null);
           const conflictData = await call('/sync/conflicts').catch(() => ({ conflicts: [] }));
           setConflicts(conflictData.conflicts || []);
+          const backupData = await call('/sync/backups').catch(() => ({ backups: [] }));
+          setBackups(backupData.backups || []);
+          const versionData = await call('/sync/settings/version').catch(() => ({ version: null }));
+          setSettingsVersion(versionData.version || null);
           const inventory = await call('/export/inventory').catch(() => null);
           if (inventory && inventory.workspaces) {
             setWorkspaces(inventory.workspaces);
@@ -426,6 +430,10 @@ window.__ModuleLoader__.load({
             try { const data = await call('/sync/conflicts'); setConflicts(data.conflicts || []); } catch (e) { setMessage({ ok: false, text: '读取冲突失败：' + e.message }); }
           } }, '冲突原件（' + conflicts.length + '）'),
           h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: async () => {
+            try { const result = await postJson('/sync/cancel', {}); setMessage({ ok: true, text: '已请求取消：' + JSON.stringify(result) }); }
+            catch (e) { setMessage({ ok: false, text: '取消失败：' + e.message }); }
+          } }, '取消同步'),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: async () => {
             if (!window.confirm('清理 30 天前的冲突原件与同步前备份？')) return;
             try {
               const result = await postJson('/sync/cleanup', { confirm: true, days: 30 });
@@ -456,6 +464,29 @@ window.__ModuleLoader__.load({
                 } catch (e) { setMessage({ ok: false, text: '还原失败：' + e.message }); }
               },
             }, '还原'))))) : null,
+        backups.length ? h('div', { style: { marginTop: 14 } },
+          h('h2', null, '同步前备份'),
+          h('ul', { className: 'wrel-list' }, backups.map((backup) => h('li', { key: backup.id },
+            h('span', { className: 'wrel-mono' }, backup.id + ' · ' + backup.files + ' 个文件'),
+            h('button', {
+              className: 'wrel-btn', type: 'button', 'data-small': 'true',
+              onClick: async () => {
+                if (!window.confirm('用该备份覆盖本机会话与登记表？当前内容会另存。')) return;
+                try {
+                  const result = await postJson('/sync/backups/restore', { confirm: true, id: backup.id });
+                  setMessage({ ok: true, text: '已还原 ' + result.restored + ' 个文件（当前内容另存：' + result.safety + '）' });
+                } catch (e) { setMessage({ ok: false, text: '还原失败：' + e.message }); }
+              },
+            }, '还原'))))) : null,
+        settingsVersion ? h('p', { className: 'wrel-muted', style: { marginTop: 8 } },
+          '设置版本记录：schema ' + (settingsVersion.schema ?? '?') + ' · ' + (settingsVersion.at || ''),
+          h('button', {
+            className: 'wrel-btn', type: 'button', 'data-small': 'true', style: { marginLeft: 8 },
+            onClick: async () => {
+              try { await postJson('/sync/settings/clear', { confirm: true }); setSettingsVersion(null); setMessage({ ok: true, text: '设置版本记录已清除。' }); }
+              catch (e) { setMessage({ ok: false, text: '清除失败：' + e.message }); }
+            },
+          }, '清除')) : null,
         workspaces.length ? h('div', { style: { marginTop: 14 } },
           h('h2', null, '项目文件的本机目录（路径映射）'),
           h('p', { className: 'wrel-hint' }, '留空表示使用登记路径；填写后该项目的文件同步到这里。'),

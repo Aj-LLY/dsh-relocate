@@ -38,22 +38,45 @@ export function apply(ctx, config = {}) {
     return () => { try { process.off('exit', handler); } catch { /* ignore */ } };
   });
 
-  // 配置开启自动同步时，启动后延迟执行一次（不阻塞进入）
+  // 配置开启自动同步时，启动后按退避重试（5s/15s/30s/60s）；不阻塞进入
   ctx.effect(() => {
     let cancelled = false;
-    const timer = setTimeout(async () => {
-      if (cancelled) return;
-      try {
-        const status = await syncAdapter().status();
-        if (!status.enabled || !status.remote) return;
-        await syncAdapter().run();
-        log('info', '启动自动同步完成');
-      } catch (error) {
-        log('warn', '启动自动同步失败：' + ((error && error.message) || error));
+    (async () => {
+      for (const delay of [5000, 15000, 30000, 60000]) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (cancelled) return;
+        try {
+          const status = await syncAdapter().status();
+          if (!status.enabled || !status.remote) return;
+          await syncAdapter().run();
+          log('info', '启动自动同步完成');
+          return;
+        } catch (error) {
+          log('warn', '启动同步失败，稍后重试：' + ((error && error.message) || error));
+        }
       }
-    }, 6000);
-    return () => { cancelled = true; clearTimeout(timer); };
+    })();
+    return () => { cancelled = true; };
   });
+
+  // 发送保护：同步进行中拒绝发送消息，避免写入未核对会话
+  try {
+    ctx.inject(['sessionController'], (guarded) => {
+      try {
+        const controller = guarded.sessionController;
+        if (!controller || typeof controller.prompt !== 'function') return;
+        const original = controller.prompt;
+        const guardedPrompt = function guardedPrompt(request, ...args) {
+          if (syncAdapter().isBusy && syncAdapter().isBusy()) {
+            throw new Error('正在同步，请稍后再发送消息。');
+          }
+          return original.call(this, request, ...args);
+        };
+        controller.prompt = guardedPrompt;
+        guarded.effect(() => () => { if (controller.prompt === guardedPrompt) controller.prompt = original; });
+      } catch { /* 宿主未提供发送入口时忽略 */ }
+    });
+  } catch { /* 服务不可用 */ }
 }
 
 export { name, inject };
