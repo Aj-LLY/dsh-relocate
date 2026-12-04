@@ -31,6 +31,20 @@ window.__ModuleLoader__.load({
     const getRoots = (home) => call('/roots' + (home ? '?home=' + encodeURIComponent(home) : ''));
     const browse = (dir) => call('/browse' + (dir ? '?path=' + encodeURIComponent(dir) : ''));
     const runUpdate = () => postJson('/update', { confirm: true });
+    async function fetchJson(url, options) {
+      const response = await fetch(url, options);
+      let payload = null;
+      try { payload = await response.json(); } catch { payload = null; }
+      if (!response.ok || !payload || payload.ok === false) {
+        throw new Error((payload && payload.error) || ('请求失败：' + response.status));
+      }
+      return payload;
+    }
+    const syncGet = (path) => fetchJson('/dsh-sync/api' + path);
+    const syncPost = (path, body) => fetchJson('/dsh-sync/api' + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
+    });
+
     const getCapabilities = () => call('/capabilities');
     const installCapability = (id) => postJson('/capabilities/install', { id, confirm: true });
     const rollback = (body) => postJson('/rollback', body);
@@ -216,6 +230,85 @@ window.__ModuleLoader__.load({
         'data-active': props.tab === item.id,
         onClick: () => props.onChange(item.id),
       }, item.label)));
+    }
+
+    // 持续同步的配置界面：只用 config / startup / run 三个稳定接口。
+    function SyncConfig() {
+      const [form, setForm] = useState(null);
+      const [startup, setStartup] = useState(null);
+      const [busy, setBusy] = useState('');
+      const [message, setMessage] = useState(null);
+
+      const load = useCallback(async () => {
+        try {
+          const data = await syncGet('/config');
+          const cfg = data.config || {};
+          setForm({
+            remote: cfg.remote || '',
+            branch: cfg.branch || 'main',
+            enabled: cfg.enabled !== false,
+            intervalSeconds: cfg.intervalSeconds || 300,
+            workspaceSync: cfg.workspaceSync !== false,
+            autoPullOnStart: cfg.autoPullOnStart !== false,
+            autoPushOnExit: cfg.autoPushOnExit !== false,
+          });
+          setMessage(null);
+          const startupData = await syncGet('/startup').catch(() => null);
+          setStartup(startupData && startupData.startup ? startupData.startup : null);
+        } catch (error) {
+          setMessage({ ok: false, text: '读取同步配置失败：' + error.message });
+        }
+      }, []);
+
+      useEffect(() => { load(); }, []);
+
+      if (!form) return h('p', { className: 'wrel-muted' }, message ? message.text : '正在读取同步配置…');
+      const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+
+      async function save() {
+        setBusy('save');
+        try {
+          await syncPost('/config', form);
+          setMessage({ ok: true, text: '配置已保存。' });
+          await load();
+        } catch (error) { setMessage({ ok: false, text: '保存失败：' + error.message }); }
+        finally { setBusy(''); }
+      }
+      async function runNow() {
+        setBusy('run');
+        try {
+          const result = await syncPost('/run', {});
+          setMessage({ ok: true, text: (result && result.message) || '已开始同步。' });
+        } catch (error) { setMessage({ ok: false, text: '同步失败：' + error.message }); }
+        finally { setBusy(''); }
+      }
+
+      return h('div', null,
+        h('div', { className: 'wrel-summary' },
+          h('span', null, '模式 ', h('b', null, form.enabled ? '自动' : '手动')),
+          h('span', null, '远端 ', h('span', { className: 'wrel-mono' }, form.remote || '（未配置）')),
+          startup ? h('span', null, '启动同步 ', h('b', null, startup.phase || '未知')) : null),
+        h(Field, { label: '私有仓库地址（例如 git@github.com:you/dsh-sync.git）', value: form.remote, onChange: (value) => set('remote', value) }),
+        h(Field, { label: '分支', value: form.branch, onChange: (value) => set('branch', value) }),
+        h(Field, { label: '自动同步间隔（秒）', value: String(form.intervalSeconds), onChange: (value) => set('intervalSeconds', Number(value) || 300) }),
+        h('div', { className: 'wrel-row', style: { marginBottom: 12 } },
+          h('label', { className: 'wrel-check', style: { margin: 0 } },
+            h('input', { type: 'checkbox', checked: form.enabled, onChange: (event) => set('enabled', event.target.checked) }),
+            h('span', null, '自动同步')),
+          h('label', { className: 'wrel-check', style: { margin: 0 } },
+            h('input', { type: 'checkbox', checked: form.workspaceSync, onChange: (event) => set('workspaceSync', event.target.checked) }),
+            h('span', null, '同步工作区文件')),
+          h('label', { className: 'wrel-check', style: { margin: 0 } },
+            h('input', { type: 'checkbox', checked: form.autoPullOnStart, onChange: (event) => set('autoPullOnStart', event.target.checked) }),
+            h('span', null, '启动时拉取')),
+          h('label', { className: 'wrel-check', style: { margin: 0 } },
+            h('input', { type: 'checkbox', checked: form.autoPushOnExit, onChange: (event) => set('autoPushOnExit', event.target.checked) }),
+            h('span', null, '退出时推送'))),
+        h('div', { className: 'wrel-row' },
+          h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy, onClick: save }, busy === 'save' ? '保存中…' : '保存配置'),
+          h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: runNow }, busy === 'run' ? '同步中…' : '立即同步'),
+          h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: load }, '重新读取')),
+        message ? h('p', { className: message.ok ? 'wrel-ok' : 'wrel-error', style: { marginTop: 10 } }, message.text) : null);
     }
 
     // 合入面板的统一入口：上游组件被构建层拦截后收在 window.__WREL_VENDOR_VIEWS__，
@@ -729,7 +822,11 @@ window.__ModuleLoader__.load({
             step === 3 ? stepThree : null) : null,
           h('p', { className: 'wrel-muted', style: { marginTop: 18 } },
             '本插件合入了两个上游插件的代码（均为 MIT）：dsh-workspace-migrate（作者 lij0000-arch）与 dsh-chatsync（作者 dpskk2）。鸣谢与链接见 README。'),
-          tab !== 'local' ? h(CapabilityCard, {
+          tab === 'sync' ? h('div', { className: 'wrel-card' },
+            h('h2', null, '跨机持续同步'),
+            h('p', { className: 'wrel-hint' }, '会话、附件、设置与项目文件通过你自己的私有 Git 仓库在两台电脑之间双向同步；配置保存在本机，不需要打开其它页面。'),
+            h(SyncConfig)) : null,
+          tab === 'export' ? h(CapabilityCard, {
             cap: activeCap,
             busy: Boolean(activeCap && capBusy === activeCap.id),
             message: capMsg,

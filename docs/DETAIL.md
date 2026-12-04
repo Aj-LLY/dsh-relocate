@@ -184,3 +184,12 @@ scripts/build-client.mjs 把 UI 与上游浏览器端合成 client.js
 - 两个上游代码目录改为 `lib/migrate/`、`lib/chatsync/`（原样 MIT + LICENSE），与 `lib/host/`、`lib/engine.js` 同级，属于插件自身代码，可直接修改；
 - 页面不再提供「打开设置页 / 打开独立页面」按钮：所有配置都在当前标签内；
 - 打开页面不再自动访问网络：版本信息取自本地 `/status`，只有点「检查更新」才会执行 `git ls-remote`。
+### v0.6.0：同步配置改由插件自己渲染
+
+「持续同步」标签不再渲染 ChatSync 的整块面板（它的 `/dsh-sync/api/status` 在合并宿主里返回空 400），改为插件自己的配置表单，只调用稳定接口：
+
+- `GET /dsh-sync/api/config`（读取）、`POST /dsh-sync/api/config`（保存）
+- `GET /dsh-sync/api/startup`（启动同步阶段）
+- `POST /dsh-sync/api/run`（立即同步）
+
+表单包含：私有仓库地址、分支、自动同步间隔、自动同步开关、同步工作区文件、启动时拉取、退出时推送，以及「保存配置 / 立即同步 / 重新读取」。同步引擎与 ChatSync 完全一致，只是界面由本插件提供。
