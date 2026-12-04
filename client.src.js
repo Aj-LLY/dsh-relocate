@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-workspace-relocate',
   factory: (require) => {
     const React = require('react');
-    const { useState, useEffect, useCallback, useMemo } = React;
+    const { useState, useEffect, useCallback, useMemo, useRef } = React;
     const h = React.createElement;
 
     const API = '/workspace-relocate/api';
@@ -228,6 +228,25 @@ window.__ModuleLoader__.load({
             h('option', { value: '__manual__' }, '手动选择目录…')),
         h('div', { className: 'wrel-muted', style: { marginTop: 4 } },
           '推荐值来自目标端软件的默认工作区目录；也可以手动输入或用「浏览…」选择。'));
+    }
+
+    // 渲染异常兜底：把真实错误显示在页面上，避免整块面板变空白。
+    class ErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { error: null };
+      }
+      static getDerivedStateFromError(error) {
+        return { error };
+      }
+      render() {
+        if (this.state.error) {
+          return h('div', { className: 'wrel-wrap' },
+            h('div', { className: 'wrel-error' },
+              '页面渲染出错：' + String((this.state.error && (this.state.error.stack || this.state.error.message)) || this.state.error)));
+        }
+        return this.props.children;
+      }
     }
 
     function Tabs(props) {
@@ -1081,13 +1100,15 @@ window.__ModuleLoader__.load({
         { name: 'sidebar.panellist', id: 'workspace-relocate', order: 470, label: '工作区迁移' },
         NavIcon,
       ));
+      const SafePage = () => h(ErrorBoundary, null, h(Page));
+      const SafeSettings = () => h(ErrorBoundary, null, h(SettingsSection));
       ctx.slots.inject('main', () => ctx.slots.register(
         { name: 'main', key: 'workspace-relocate', id: 'workspace-relocate-panel' },
-        Page,
+        SafePage,
       ));
       ctx.slots.inject('settings.section', () => ctx.slots.register(
         { name: 'settings.section', id: 'workspace-relocate-settings', order: 240, title: '工作区迁移' },
-        SettingsSection,
+        SafeSettings,
       ));
     }
 
