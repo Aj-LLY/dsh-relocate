@@ -1,8 +1,8 @@
 {
     "name":  "dsh-workspace-relocate",
-    "version":  "0.3.0",
+    "version":  "0.4.0",
     "type":  "module",
-    "description":  "Move DSH workspaces and sessions to a new path in another DSH home: copy workspace directories, relocate session directories, rewrite only the header frame, verify with DSH ownership rules, and roll back from a backup. Includes a sidebar page, HTTP API and agent tools.",
+    "description":  "A migration workbench for DSH workspaces and sessions: local relocate (copy workspaces and sessions, rewrite only the header frame, verify, roll back), plus merged cross-machine export/import (from dsh-workspace-migrate) and continuous git sync (from dsh-chatsync), with credits to both upstream authors.",
     "keywords":  [
                      "dsh-plugin",
                      "workspace",
@@ -19,12 +19,16 @@
     "files":  [
                   "index.js",
                   "client.js",
+                  "client.src.js",
                   "lib",
+                  "scripts",
+                  "vendor",
                   "cordis.patch.yml",
                   "locale/*.json",
                   "docs",
                   "icon.svg",
-                  "README.md"
+                  "README.md",
+                  "LICENSE"
               ],
     "dsh":  {
                 "bundle":  {

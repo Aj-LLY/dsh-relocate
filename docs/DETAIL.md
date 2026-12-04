@@ -123,3 +123,27 @@ dsh plugin --profile <profile> add github:Aj-LLY/dsh-relocate
 设计取舍：**不复制上游代码**。两个上游都是 MIT，但按其原有身份独立维护、独立更新；本插件只做「入口统一 + 能力探测 + 一键安装 + 互斥提示」。迁移前请先在「持续同步」页暂停自动同步，避免两边同时改写 `storages/workspace.json`。
 
 接口：`GET /workspace-relocate/api/capabilities`、`POST /workspace-relocate/api/capabilities/install { id, confirm: true }`（安装后自动写入 profile 的 `dsh.profile.bundles`，重启生效）。
+## 鸣谢
+
+本插件的「跨机搬家」与「持续同步」是**合入上游代码**实现的，两者均为 MIT，源码原样保留在 `vendor/`（各自的 LICENSE 同时保留）：
+
+| 上游插件 | 作者 | 在本插件中的角色 | 链接 |
+| --- | --- | --- | --- |
+| **dsh-workspace-migrate** | [lij0000-arch](https://github.com/lij0000-arch) | 跨机一次性搬家：导出 `.dshmig`、导入时用官方服务重建会话 | <https://github.com/lij0000-arch/dsh-workspace-migrate> |
+| **dsh-chatsync** | [dpskk2](https://github.com/dpskk2) | 跨机持续同步：私有 Git 仓库双向同步会话/附件/设置/项目文件 | <https://github.com/dpskk2/dsh-chatsync> |
+
+感谢两位作者的实现。上游代码按其原始 MIT 许可分发，本插件只做统一入口、合入挂载与本地迁移能力；如需单独安装上游，见各自仓库。
+
+## 合并结构（v0.4.0）
+
+```
+index.js             宿主入口：本地迁移引擎 + 挂载两个上游宿主端
+client.src.js        本插件 UI（本地迁移页、标签页）
+client.js            构建产物：本插件 UI + 两个上游浏览器端（scripts/build-client.mjs 生成）
+vendor/migrate/      dsh-workspace-migrate（原样）
+vendor/chatsync/     dsh-chatsync（原样）
+```
+
+- 上游宿主端通过 `ctx.inject(<其 inject 列表>)` 在同一个宿主上下文里 `apply`；
+- 若检测到用户另外独立安装了某个上游，内置副本自动让位，避免重复挂载与路由冲突；
+- 上游浏览器端在构建时提取 `factory` 函数体，合并进同一个模块并在 `apply` 里依次挂载。

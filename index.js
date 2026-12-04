@@ -9,6 +9,8 @@
 //   会话是多帧 zstd，header 单独一帧；只能替换第一帧。
 
 import { readFileSync, copyFileSync, writeFileSync } from 'node:fs';
+import * as vendorMigrate from './vendor/migrate/index.js';
+import * as vendorChatsync from './vendor/chatsync/lib/index.js';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -57,6 +59,53 @@ function normalizeHome(value) {
   const resolved = resolveCurrentHome();
   if (resolved.home) return resolved.home;
   throw new Error('需要 home 参数（无法自动判定当前 home；候选：' + (resolved.candidates || []).join(' / ') + '）');
+}
+
+// ---------------- 合入的上游能力 ----------------
+// 两者均为 MIT：dsh-workspace-migrate（lij0000-arch）、dsh-chatsync（dpskk2）。
+// 合入方式是"原样 vendor + 在同一个宿主上下文里 apply"，不修改其源码。
+const VENDOR_PLUGINS = [
+  { id: 'dsh-workspace-migrate', pkg: 'dsh-workspace-migrate', label: '跨机搬家', module: vendorMigrate },
+  { id: 'dsh-chatsync', pkg: '@dpskk2/dsh-chatsync', label: '持续同步', module: vendorChatsync },
+];
+
+function detectStandalonePlugin(packageName) {
+  const profileDir = process.env.DSH_PROFILE_DIR;
+  if (!profileDir) return false;
+  const dir = join(profileDir, 'node_modules', ...packageName.split('/'));
+  return existsSyncSafe(join(dir, 'package.json'));
+}
+
+function existsSyncSafe(file) {
+  try { return readFileSync(file, 'utf8').length > 0; } catch { return false; }
+}
+
+function mountVendorPlugins(ctx, log) {
+  for (const vendor of VENDOR_PLUGINS) {
+    if (!vendor.module || typeof vendor.module.apply !== 'function') {
+      log('warn', `合入的 ${vendor.id} 模块不可用，已跳过`);
+      continue;
+    }
+    if (detectStandalonePlugin(vendor.pkg)) {
+      log('info', `检测到独立安装的 ${vendor.pkg}，跳过内置副本以免重复挂载`);
+      continue;
+    }
+    const services = Array.isArray(vendor.module.inject) ? vendor.module.inject : [];
+    const mount = (scoped) => {
+      try {
+        vendor.module.apply(scoped, {});
+        log('info', `已合入 ${vendor.id}（${vendor.label}）`);
+      } catch (error) {
+        log('warn', `合入 ${vendor.id} 失败：${(error && error.message) || error}`);
+      }
+    };
+    try {
+      if (typeof ctx.inject === 'function') ctx.inject(services, (guarded) => mount(guarded));
+      else mount(ctx);
+    } catch (error) {
+      log('warn', `合入 ${vendor.id} 的服务依赖不可用：${(error && error.message) || error}`);
+    }
+  }
 }
 
 // ---------------- Web UI 的 HTTP 接口 ----------------
@@ -463,6 +512,7 @@ export function apply(ctx, config = {}) {
   const targetRoot = (config && config.targetRoot) || DEFAULT_TARGET_ROOT;
 
   registerRelocateRoutes(ctx, log);
+  mountVendorPlugins(ctx, log);
 
   if (!tools || typeof tools.register !== 'function') {
     log('warn', 'tools 服务不可用，插件未注册任何工具');
