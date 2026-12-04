@@ -872,12 +872,21 @@ window.__ModuleLoader__.load({
           h('p', { className: 'wrel-hint' },
             state ? ('检测到 ' + state.homes.filter((home) => home.hasStore).length + ' 个数据目录，当前 home：' + (state.currentHome || '未知') + '。')
               : '正在读取 DSH 数据目录…'),
-          needUpdate ? h('p', { className: 'wrel-hint' }, '发现新版本 v' + updateInfo.latest + '（当前 v' + updateInfo.installed + '），更新后需重启 DSH。') : null,
+          h('p', { className: 'wrel-hint' },
+            updateInfo
+              ? (needUpdate
+                ? ('发现新版本 v' + updateInfo.latest + '（当前 v' + updateInfo.installed + '），更新后需重启 DSH。')
+                : ('当前版本 v' + updateInfo.installed + '，已是最新。'))
+              : '正在读取版本状态…'),
           h('div', { className: 'wrel-row' },
             h('button', {
               className: 'wrel-btn', type: 'button', 'data-primary': 'true',
               onClick: () => { if (nav) nav.selectPanel('workspace-relocate'); else props?.close?.(); },
             }, '打开迁移页面'),
+            h('button', {
+              className: 'wrel-btn', type: 'button',
+              onClick: () => checkUpdate().then(setUpdateInfo).catch(() => {}),
+            }, '检查更新'),
             needUpdate ? h('button', {
               className: 'wrel-btn', type: 'button',
               onClick: () => { try { navigator.clipboard.writeText(updateInfo.updateCommand); } catch { /* ignore */ } },
