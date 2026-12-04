@@ -263,3 +263,11 @@ pwsh -File scripts/normalize-eol.ps1
 - 打开页面时**直接用缓存渲染**，同时后台请求最新数据，成功后回写缓存；
 - 宿主 `/status` 增加 8 秒结果缓存；页面「重新检测」使用 `?fresh=1` 强制刷新；
 - 效果：首次成功加载后，之后每次打开插件立即显示界面，不再出现长时间的「正在读取…」。
+### v1.0.4：修复同步卡死导致接口超时
+
+- 根因：`git fetch` 等网络命令以同步方式执行，仓库不可达时会阻塞宿主事件循环，`/status` 随之全部超时（曾出现进度停在「拉取远端」数小时）；
+- Git 网络与长任务全部改为**异步执行**（ls-remote 15s、fetch 60s、checkout 60s、commit 60s、push 120s 硬超时），超时自动终止；
+- 所有 git 命令禁用交互式登录：`GIT_TERMINAL_PROMPT=0`、`GIT_ASKPASS=echo`、`GCM_INTERACTIVE=never`、`GIT_SSH_COMMAND=ssh -o BatchMode=yes`；
+- `/sync/status` 不再探测 `gh`、且只在真正同步中返回 `progress`；每次同步开始重置计时，不再继承上次卡住的进度；
+- 退出推送改为同步提交 + 15s 推送上限（进程退出阶段无法 await），失败静默；
+- 效果：即使远端仓库不可达，界面仍可正常打开，同步错误显示为可读失败原因，而不是整页超时。
