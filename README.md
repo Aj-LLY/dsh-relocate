@@ -218,3 +218,10 @@ migrate 引擎用宿主的 `connection` 服务做身份校验；合并挂载时�
 - 启动自动同步：配置 `enabled: true` 时，DSH 启动 6 秒后后台执行一次（失败只记日志，不阻塞进入）。
 - 项目文件路径映射：同步页可逐工作区填写本机目录，保存到配置的 `workspacePaths`。
 - 私库校验：HTTPS 地址要求匿名读取失败；SSH/本地路径跳过该校验（新增提示）。
+### v0.9.2：冲突并排对比、设置/指令投影、退出同步、代际比较
+
+- 冲突并排对比：同步页「冲突原件 → 对比」打开左右两列消息视图，差异行高亮；`POST /sync/conflicts/detail {id}`。
+- 设置与指令投影（可选开关）：同步 `AGENTS.md` 与 `skills/`；设置白名单（`settings.json` / `profile-settings.json`，实验性）。
+- 退出同步：注册进程 exit 钩子，配置 `enabled` 且 `autoPushOnExit` 时退出前同步一次（run 为同步实现，可在 exit 阶段执行）。
+- 代际比较：会话按 `session.v<N>.jsonl.zstd` 的代际号优先，高代际视为更新；同代际才做事件前缀比较。
+- 同步页新增：启动拉取 / 退出推送 / 指令与技能 / 设置白名单 四个开关。

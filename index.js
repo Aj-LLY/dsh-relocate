@@ -31,6 +31,13 @@ export function apply(ctx, config = {}) {
   registerRoutes(ctx, log);
   registerTools(ctx, tools, log, targetRoot);
 
+  // 正常退出时安排一次同步（run 为同步实现，可在 exit 事件里执行）
+  ctx.effect(() => {
+    const handler = () => { try { syncAdapter().runSyncOnExit(); } catch { /* ignore */ } };
+    process.on('exit', handler);
+    return () => { try { process.off('exit', handler); } catch { /* ignore */ } };
+  });
+
   // 配置开启自动同步时，启动后延迟执行一次（不阻塞进入）
   ctx.effect(() => {
     let cancelled = false;

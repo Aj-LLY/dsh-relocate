@@ -166,7 +166,10 @@ window.__ModuleLoader__.load({
 .wrel-crumb{border:0;background:transparent;padding:2px 4px;border-radius:6px;cursor:pointer;font-size:12px;color:#2f56d8;font-family:inherit}
 .wrel-crumb:hover{background:var(--dsw-alias-bg-2,#f4f6f9)}
 .wrel-dir-icon{opacity:.85}
-.wrel-modal-foot{display:flex;gap:10px;align-items:center;padding:12px 16px;border-top:1px solid var(--dsw-alias-border-1,#eef1f4)}.wrel-nav-icon{display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;cursor:pointer}
+.wrel-modal-foot{display:flex;gap:10px;align-items:center;padding:12px 16px;border-top:1px solid var(--dsw-alias-border-1,#eef1f4)}.wrel-diff-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-bottom:1px solid var(--dsw-alias-border-1,#eef1f4);padding:8px 4px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.wrel-diff-cell{min-width:0}
+.wrel-diff-changed{background:#fff6e5;border-radius:6px;padding:4px 6px}
+.wrel-nav-icon{display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;cursor:pointer}
 `;
 
     function norm(p) { return String(p || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase(); }
@@ -279,6 +282,38 @@ window.__ModuleLoader__.load({
     }
 
     // 持续同步的配置界面：只用 config / startup / run 三个稳定接口。
+    function ConflictModal(props) {
+      const detail = props.detail;
+      if (!detail) return null;
+      const local = detail.local || [];
+      const remote = detail.remote || [];
+      const total = Math.max(local.length, remote.length);
+      const rows = [];
+      for (let index = 0; index < total; index += 1) {
+        const left = local[index];
+        const right = remote[index];
+        const same = Boolean(left && right && left.role === right.role && left.text === right.text);
+        rows.push(h('div', { key: index, className: 'wrel-diff-row' },
+          h('div', { className: 'wrel-diff-cell' + (same ? '' : ' wrel-diff-changed') },
+            left ? h('b', null, left.role + '：') : null, left ? left.text : '（无）'),
+          h('div', { className: 'wrel-diff-cell' + (same ? '' : ' wrel-diff-changed') },
+            right ? h('b', null, right.role + '：') : null, right ? right.text : '（无）')));
+      }
+      return h('div', { className: 'wrel-modal-mask', onClick: (event) => { if (event.target === event.currentTarget) props.onClose(); } },
+        h('div', { className: 'wrel-modal', style: { width: 'min(980px,94vw)' } },
+          h('div', { className: 'wrel-modal-head' },
+            h('b', null, '冲突对比：' + (detail.originalRel || detail.id)),
+            h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: props.onClose }, '✕')),
+          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '8px 14px 0' } },
+            h('div', { className: 'wrel-muted' }, '本机版本（' + local.length + ' 条消息）'),
+            h('div', { className: 'wrel-muted' }, '远端版本（' + remote.length + ' 条消息）')),
+          h('div', { className: 'wrel-modal-main', style: { maxHeight: '60vh' } },
+            h('div', { className: 'wrel-modal-list' }, rows)),
+          h('div', { className: 'wrel-modal-foot' },
+            h('span', { className: 'wrel-muted' }, '高亮行为内容不同；还原会以冲突原件覆盖本机会话（先备份）。'),
+            h('button', { className: 'wrel-btn', type: 'button', onClick: props.onClose }, '关闭'))));
+    }
+
     function SyncConfig() {
       const [form, setForm] = useState(null);
       const [startup, setStartup] = useState(null);
@@ -296,6 +331,8 @@ window.__ModuleLoader__.load({
             workspaceSync: data.workspaceSync !== false,
             autoPullOnStart: data.autoPullOnStart !== false,
             autoPushOnExit: data.autoPushOnExit !== false,
+            instructions: data.instructions === true,
+            settings: Boolean(data.scope && data.scope.settings),
           });
           setStartup(data.startup || null);
           setMessage(null);
@@ -323,7 +360,17 @@ window.__ModuleLoader__.load({
       async function save() {
         setBusy('save');
         try {
-          await postJson('/sync/config', { patch: form });
+          await postJson('/sync/config', {
+            patch: {
+              remote: form.remote,
+              branch: form.branch,
+              enabled: form.enabled,
+              autoPullOnStart: form.autoPullOnStart,
+              autoPushOnExit: form.autoPushOnExit,
+              instructions: form.instructions,
+              scope: { settings: Boolean(form.settings), projects: Boolean(form.workspaceSync) },
+            },
+          });
           setMessage({ ok: true, text: '配置已保存。' });
           await load();
         } catch (error) { setMessage({ ok: false, text: '保存失败：' + error.message }); }
@@ -358,7 +405,13 @@ window.__ModuleLoader__.load({
             h('span', null, '启动时拉取')),
           h('label', { className: 'wrel-check', style: { margin: 0 } },
             h('input', { type: 'checkbox', checked: form.autoPushOnExit, onChange: (event) => set('autoPushOnExit', event.target.checked) }),
-            h('span', null, '退出时推送'))),
+            h('span', null, '退出时推送')),
+          h('label', { className: 'wrel-check', style: { margin: 0 } },
+            h('input', { type: 'checkbox', checked: form.instructions, onChange: (event) => set('instructions', event.target.checked) }),
+            h('span', null, '同步指令与技能（AGENTS.md / skills）')),
+          h('label', { className: 'wrel-check', style: { margin: 0 } },
+            h('input', { type: 'checkbox', checked: form.settings, onChange: (event) => set('settings', event.target.checked) }),
+            h('span', null, '同步设置白名单（实验性）'))),
         h('div', { className: 'wrel-row' },
           h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy, onClick: save }, busy === 'save' ? '保存中…' : '保存配置'),
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: runNow }, busy === 'run' ? '同步中…' : '立即同步'),
@@ -390,6 +443,13 @@ window.__ModuleLoader__.load({
             h('button', {
               className: 'wrel-btn', type: 'button', 'data-small': 'true',
               onClick: async () => {
+                try { setDetail(await postJson('/sync/conflicts/detail', { id: conflict.id })); }
+                catch (e) { setMessage({ ok: false, text: '读取对比失败：' + e.message }); }
+              },
+            }, '对比'),
+            h('button', {
+              className: 'wrel-btn', type: 'button', 'data-small': 'true',
+              onClick: async () => {
                 if (!window.confirm('用冲突原件覆盖当前会话文件？原文件会先备份。')) return;
                 try {
                   await postJson('/sync/conflicts/restore', { confirm: true, id: conflict.id });
@@ -416,7 +476,8 @@ window.__ModuleLoader__.load({
               setMessage({ ok: true, text: '路径映射已保存。' });
             } catch (e) { setMessage({ ok: false, text: '保存失败：' + e.message }); }
           } }, '保存路径映射')) : null,
-        message ? h('p', { className: message.ok ? 'wrel-ok' : 'wrel-error', style: { marginTop: 10 } }, message.text) : null);
+        message ? h('p', { className: message.ok ? 'wrel-ok' : 'wrel-error', style: { marginTop: 10 } }, message.text) : null,
+        detail ? h(ConflictModal, { detail, onClose: () => setDetail(null) }) : null);
     }
 
     // 优先使用宿主的原生目录选择器（桌面端由 Electron 弹出 Windows 选择框）；
