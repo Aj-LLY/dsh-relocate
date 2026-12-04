@@ -194,6 +194,31 @@ function checkUpdate() {
   return result;
 }
 
+// 一键更新：在宿主里执行 dsh plugin add，替换 profile 里的插件包。
+// 宿主插件在 DSH 启动时加载，所以更新后必须重启才生效（这是 DSH 的机制，不是插件选择）。
+function runUpdate() {
+  const profile = process.env.DSH_PROFILE || 'desktop';
+  const command = 'dsh plugin --profile ' + profile + ' add github:' + REPO;
+  const result = { updated: false, command, restartRequired: true, installed: installedVersion(), output: '', error: null };
+  try {
+    const output = execFileSync('cmd', ['/c', 'dsh', 'plugin', '--profile', profile, 'add', 'github:' + REPO], {
+      encoding: 'utf8',
+      timeout: 300000,
+      windowsHide: true,
+      env: systemProxyEnv(),
+    });
+    result.output = String(output || '').split('\n').slice(-6).join('\n').trim();
+    result.installed = installedVersion();
+    result.updated = true;
+  } catch (error) {
+    const stdout = error && error.stdout ? String(error.stdout) : '';
+    const stderr = error && error.stderr ? String(error.stderr) : '';
+    result.error = ((error && error.message) || '更新失败').trim();
+    result.output = (stdout + stderr).split('\n').slice(-8).join('\n').trim();
+  }
+  return result;
+}
+
 function registerRelocateRoutes(ctx, log) {
   const routes = [
     {
@@ -227,6 +252,16 @@ function registerRelocateRoutes(ctx, log) {
       handler: guard(async (req, res) => {
         const url = new URL(req.url || '/', 'http://localhost');
         sendJson(res, 200, { ok: true, data: listDirectories(url.searchParams.get('path') || '') });
+      }),
+    },    {
+      method: 'POST',
+      path: '/workspace-relocate/api/update',
+      handler: guard(async (req, res) => {
+        const body = await readBody(req);
+        if (body.confirm !== true) { sendJson(res, 400, { ok: false, error: '需要 confirm: true' }); return; }
+        const result = runUpdate();
+        log(result.updated ? 'info' : 'warn', `更新${result.updated ? '完成' : '失败'}：${result.installed}`);
+        sendJson(res, result.updated ? 200 : 500, { ok: result.updated, data: result, error: result.error || undefined });
       }),
     },
     {

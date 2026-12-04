@@ -103,3 +103,10 @@ dsh plugin --profile <profile> add github:Aj-LLY/dsh-relocate
 - 点「浏览…」用内置目录浏览器（盘符 → 逐级进入，可「上一级」「选此目录」）。
 
 新增宿主接口：`GET /workspace-relocate/api/roots?home=` 与 `GET /workspace-relocate/api/browse?path=`。
+### 一键更新（v0.2.5）
+
+页面更新横幅新增「立即更新」：宿主执行 `dsh plugin --profile <当前 profile> add github:Aj-LLY/dsh-relocate`，替换 profile 里的插件包（**不需要先卸载**），完成后提示重启 DSH。
+
+接口：`POST /workspace-relocate/api/update { confirm: true }`。
+
+宿主插件在 DSH 启动时加载，因此「更新文件」与「生效」之间必须有一次重启；这是 DSH 的加载机制，插件无法在运行中替换自身代码。

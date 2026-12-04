@@ -28,6 +28,7 @@ window.__ModuleLoader__.load({
     const listBackups = (home) => call('/backups' + (home ? '?home=' + encodeURIComponent(home) : ''));
     const getRoots = (home) => call('/roots' + (home ? '?home=' + encodeURIComponent(home) : ''));
     const browse = (dir) => call('/browse' + (dir ? '?path=' + encodeURIComponent(dir) : ''));
+    const runUpdate = () => postJson('/update', { confirm: true });
     const rollback = (body) => postJson('/rollback', body);
 
     const CONTENT_LABEL = {
@@ -214,11 +215,30 @@ window.__ModuleLoader__.load({
 
     function UpdateBanner(props) {
       const info = props.info;
+      const [updating, setUpdating] = useState(false);
+      const [result, setResult] = useState(null);
       if (!info) return null;
-      if (info.hasUpdate) {
+      async function doUpdate() {
+        if (!window.confirm('更新会替换插件包（不需要卸载），完成后需要重启 DSH 才生效。继续？')) return;
+        setUpdating(true); setResult(null);
+        try {
+          const data = await runUpdate();
+          setResult({ ok: true, text: '已更新到 v' + (data.installed || '?') + '，请重启 DSH 使新版本生效。' });
+          props.onCheck?.();
+        } catch (e) {
+          setResult({ ok: false, text: '更新失败：' + e.message });
+        } finally { setUpdating(false); }
+      }
+      if (info.hasUpdate || result) {
         return h('div', { className: 'wrel-update' },
-          h('span', null, '发现新版本 v' + info.latest + '（当前 v' + info.installed + '）。更新会替换插件包，宿主只在启动时加载插件，所以更新后需要重启 DSH。'),
+          h('span', null,
+            result ? result.text
+              : '发现新版本 v' + info.latest + '（当前 v' + info.installed + '）。更新会替换插件包，宿主只在启动时加载插件，所以更新后需要重启 DSH。'),
           h('div', { className: 'wrel-row' },
+            info.hasUpdate ? h('button', {
+              className: 'wrel-btn', type: 'button', 'data-small': 'true', 'data-primary': 'true',
+              disabled: updating, onClick: doUpdate,
+            }, updating ? '更新中…' : '立即更新') : null,
             h('button', {
               className: 'wrel-btn', type: 'button', 'data-small': 'true',
               onClick: () => { try { navigator.clipboard.writeText(info.updateCommand); } catch { /* ignore */ } },
