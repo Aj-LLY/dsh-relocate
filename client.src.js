@@ -165,7 +165,11 @@ window.__ModuleLoader__.load({
 .wrel-crumb{border:0;background:transparent;padding:2px 4px;border-radius:6px;cursor:pointer;font-size:12px;color:#2f56d8;font-family:inherit}
 .wrel-crumb:hover{background:var(--dsw-alias-bg-2,#f4f6f9)}
 .wrel-dir-icon{opacity:.85}
-.wrel-modal-foot{display:flex;gap:10px;align-items:center;padding:12px 16px;border-top:1px solid var(--dsw-alias-border-1,#eef1f4)}.wrel-diff-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-bottom:1px solid var(--dsw-alias-border-1,#eef1f4);padding:8px 4px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.wrel-modal-foot{display:flex;gap:10px;align-items:center;padding:12px 16px;border-top:1px solid var(--dsw-alias-border-1,#eef1f4)}.wrel-diff-pane{flex:1;min-width:0;max-height:56vh;overflow:auto;border:1px solid var(--dsw-alias-border-1,#eef1f4);border-radius:8px;padding:4px;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5}
+.wrel-diff-line{display:flex;gap:6px;white-space:pre-wrap;word-break:break-word;padding:1px 4px;border-radius:4px}
+.wrel-diff-n{min-width:34px;text-align:right;color:var(--dsw-alias-text-2,#9aa4b2)}
+.wrel-diff-text{flex:1;min-width:0}
+.wrel-diff-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-bottom:1px solid var(--dsw-alias-border-1,#eef1f4);padding:8px 4px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
 .wrel-diff-cell{min-width:0}
 .wrel-diff-changed{background:#fff6e5;border-radius:6px;padding:4px 6px}
 .wrel-nav-icon{display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;cursor:pointer}
@@ -283,36 +287,43 @@ window.__ModuleLoader__.load({
     // 持续同步的配置界面：只用 config / startup / run 三个稳定接口。
     function ConflictModal(props) {
       const detail = props.detail;
+      const leftRef = useRef(null);
+      const rightRef = useRef(null);
       if (!detail) return null;
-      const local = detail.local || [];
-      const remote = detail.remote || [];
+      const local = detail.localLines || [];
+      const remote = detail.remoteLines || [];
       const total = Math.max(local.length, remote.length);
       const rows = [];
       for (let index = 0; index < total; index += 1) {
         const left = local[index];
         const right = remote[index];
-        const same = Boolean(left && right && left.role === right.role && left.text === right.text);
-        rows.push(h('div', { key: index, className: 'wrel-diff-row' },
-          h('div', { className: 'wrel-diff-cell' + (same ? '' : ' wrel-diff-changed') },
-            left ? h('b', null, left.role + '：') : null, left ? left.text : '（无）'),
-          h('div', { className: 'wrel-diff-cell' + (same ? '' : ' wrel-diff-changed') },
-            right ? h('b', null, right.role + '：') : null, right ? right.text : '（无）')));
+        const same = Boolean(left && right && left.text === right.text);
+        rows.push({ left, right, same });
       }
+      const mirror = (from, to) => () => { if (to.current && from.current) to.current.scrollTop = from.current.scrollTop; };
+      const pane = (side, ref, onScroll) => h('div', { className: 'wrel-diff-pane', ref, onScroll },
+        rows.map((row, index) => {
+          const line = side === 'left' ? row.left : row.right;
+          return h('div', { key: index, className: 'wrel-diff-line' + (row.same ? '' : ' wrel-diff-changed') },
+            h('span', { className: 'wrel-diff-n' }, line ? line.n : ''),
+            h('span', { className: 'wrel-diff-text' }, line ? line.text : '（没有这一行）'));
+        }));
+
       return h('div', { className: 'wrel-modal-mask', onClick: (event) => { if (event.target === event.currentTarget) props.onClose(); } },
-        h('div', { className: 'wrel-modal', style: { width: 'min(980px,94vw)' } },
+        h('div', { className: 'wrel-modal', style: { width: 'min(1040px,96vw)' } },
           h('div', { className: 'wrel-modal-head' },
             h('b', null, '冲突对比：' + (detail.originalRel || detail.id)),
             h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: props.onClose }, '✕')),
           h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, padding: '8px 14px 0' } },
-            h('div', { className: 'wrel-muted' }, '本机版本（' + local.length + ' 条消息）'),
-            h('div', { className: 'wrel-muted' }, '远端版本（' + remote.length + ' 条消息）')),
-          h('div', { className: 'wrel-modal-main', style: { maxHeight: '60vh' } },
-            h('div', { className: 'wrel-modal-list' }, rows)),
+            h('div', { className: 'wrel-muted' }, '本机版本（' + local.length + ' 行）'),
+            h('div', { className: 'wrel-muted' }, '远端版本（' + remote.length + ' 行）')),
+          h('div', { className: 'wrel-modal-body', style: { padding: '6px 14px', maxHeight: '58vh' } },
+            pane('left', leftRef, mirror(leftRef, rightRef)),
+            pane('right', rightRef, mirror(rightRef, leftRef))),
           h('div', { className: 'wrel-modal-foot' },
-            h('span', { className: 'wrel-muted' }, '高亮行为内容不同；还原会以冲突原件覆盖本机会话（先备份）。'),
+            h('span', { className: 'wrel-muted' }, '行号对应原始日志行；黄色为差异行。关闭后可用「还原」或「另建会话」处理。'),
             h('button', { className: 'wrel-btn', type: 'button', onClick: props.onClose }, '关闭'))));
     }
-
     function SyncConfig() {
       const [form, setForm] = useState(null);
       const [startup, setStartup] = useState(null);
@@ -454,6 +465,16 @@ window.__ModuleLoader__.load({
                 catch (e) { setMessage({ ok: false, text: '读取对比失败：' + e.message }); }
               },
             }, '对比'),
+            h('button', {
+              className: 'wrel-btn', type: 'button', 'data-small': 'true',
+              onClick: async () => {
+                if (!window.confirm('把冲突原件另建为一个新会话？可稍后重启在项目里查看。')) return;
+                try {
+                  const result = await postJson('/sync/conflicts/create-session', { confirm: true, id: conflict.id });
+                  setMessage({ ok: true, text: '已另建会话 ' + result.newSessionId + '（重启后可在项目中查看）' });
+                } catch (e) { setMessage({ ok: false, text: '另建失败：' + e.message }); }
+              },
+            }, '另建会话'),
             h('button', {
               className: 'wrel-btn', type: 'button', 'data-small': 'true',
               onClick: async () => {

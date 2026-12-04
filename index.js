@@ -59,6 +59,20 @@ export function apply(ctx, config = {}) {
     return () => { cancelled = true; };
   });
 
+  // 冲突另建会话后，把它挂到对应工作区（有 workspaceRegistry 服务时）
+  try {
+    ctx.inject(['workspaceRegistry'], (guarded) => {
+      try {
+        syncAdapter().setAttach((cwd, sessionId) => {
+          const registry = guarded.workspaceRegistry;
+          if (!registry || typeof registry.list !== 'function') return;
+          const target = registry.list().find((workspace) => String(workspace.path).toLowerCase() === String(cwd).toLowerCase());
+          if (target && typeof target.attachSession === 'function') target.attachSession(sessionId);
+        });
+      } catch { /* ignore */ }
+    });
+  } catch { /* 服务不可用 */ }
+
   // 发送保护：同步进行中拒绝发送消息，避免写入未核对会话
   try {
     ctx.inject(['sessionController'], (guarded) => {

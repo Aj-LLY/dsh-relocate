@@ -237,3 +237,10 @@ migrate 引擎用宿主的 `connection` 服务做身份校验；合并挂载时�
 - **备份恢复**：`GET /sync/backups` 列表 + `POST /sync/backups/restore`（当前内容另存 `sync/restore-<时间>`）；
 - **回执过期**：超过 30 天的设备回执标记 `expired`；
 - **设置版本记录**：`settings-version.json`（schema/host/时间）；远端 schema 更高时只提醒不覆盖；`POST /sync/settings/clear` 清除。
+### v0.10.1：行号级对比、冲突另建会话、可配置设置路径
+
+- 冲突对比改为**行号级**：左右两列原始日志行 + 行号，差异行高亮，两侧滚动同步；
+- 「另建会话」：把冲突原件复制为新的 session 目录并改写 header 的 id/标题（其余 zstd 帧字节不变），重建后自动挂到对应工作区；实测 3 帧会话改写成功、cwd 保留；
+- 清理保护：`state.protectedBackups` 中的备份不删；
+- 设置投影支持 `settingsPaths` 自定义相对路径（文件或目录），默认仍为 `settings.json` / `profile-settings.json`；
+- 同步结果消息带上本次快照字节数。
