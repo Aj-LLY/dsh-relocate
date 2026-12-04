@@ -326,6 +326,169 @@ window.__ModuleLoader__.load({
         message ? h('p', { className: message.ok ? 'wrel-ok' : 'wrel-error', style: { marginTop: 10 } }, message.text) : null);
     }
 
+    // 通用目录选择：输入框 + 浏览（用插件的 /browse 契约）
+    function DirPicker(props) {
+      const [open, setOpen] = useState(false);
+      const [data, setData] = useState(null);
+      const [error, setError] = useState(null);
+      async function go(path) {
+        try { setData(await call('/browse?path=' + encodeURIComponent(path || ''))); setError(null); }
+        catch (e) { setError(e.message); }
+      }
+      return h('div', null,
+        h('div', { className: 'wrel-row' },
+          h('input', {
+            value: props.value || '',
+            placeholder: props.placeholder || '选择目录…',
+            spellCheck: false,
+            style: { flex: '1 1 320px' },
+            onChange: (event) => props.onChange(event.target.value),
+          }),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => { setOpen((v) => !v); if (!data) go(props.value || ''); } }, open ? '收起浏览' : '浏览…')),
+        open ? h('div', { className: 'wrel-picker' },
+          h('div', { className: 'wrel-row' },
+            h('span', { className: 'wrel-mono' }, (data && data.path) || '此电脑'),
+            data && data.parent ? h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => go(data.parent) }, '上一级') : null,
+            h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', 'data-primary': 'true', disabled: !(data && data.path), onClick: () => { props.onChange(data.path); setOpen(false); } }, '选此目录')),
+          error ? h('p', { className: 'wrel-error' }, error) : null,
+          h('div', { className: 'wrel-picker-list' }, ((data && data.entries) || []).map((entry) => h('button', {
+            key: entry.path, className: 'wrel-dir', type: 'button', onClick: () => go(entry.path),
+          }, entry.name)))) : null);
+    }
+
+    function formatBytes(bytes) {
+      const value = Number(bytes) || 0;
+      if (value < 1024) return value + ' B';
+      if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
+      if (value < 1024 * 1024 * 1024) return (value / 1024 / 1024).toFixed(1) + ' MB';
+      return (value / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+    }
+
+    function TaskProgress(props) {
+      const task = props.task;
+      if (!task) return null;
+      const pct = task.progress && task.progress.total > 0
+        ? Math.round((task.progress.current / task.progress.total) * 100)
+        : (task.state === 'running' ? 10 : 100);
+      return h('div', { style: { marginTop: 12 } },
+        h('div', { className: 'wrel-summary' }, h('span', null, task.progress && task.progress.stage ? task.progress.stage : '处理中…'),
+          h('span', null, task.state === 'running' ? (pct + '%') : (task.state === 'done' ? '完成' : '失败'))),
+        h('div', { style: { height: 8, borderRadius: 4, background: '#eef1f6', overflow: 'hidden' } },
+          h('div', { style: { width: pct + '%', height: '100%', background: task.state === 'failed' ? '#e5484d' : '#4d6bfe' } })),
+        task.error ? h('p', { className: 'wrel-error', style: { marginTop: 8 } }, task.error) : null);
+    }
+
+    function ExportView() {
+      const [inv, setInv] = useState(null);
+      const [selected, setSelected] = useState([]);
+      const [targetPlatform, setTargetPlatform] = useState('windows');
+      const [outDir, setOutDir] = useState('');
+      const [includeFiles, setIncludeFiles] = useState(true);
+      const [includeAttachments, setIncludeAttachments] = useState(true);
+      const [includePlugins, setIncludePlugins] = useState(false);
+      const [task, setTask] = useState(null);
+      const [busy, setBusy] = useState('');
+      const [error, setError] = useState(null);
+      const alive = useRef(true);
+
+      useEffect(() => {
+        alive.current = true;
+        call('/export/inventory').then((data) => {
+          setInv(data);
+          setSelected((data.workspaces || []).map((workspace) => workspace.id));
+        }).catch((e) => setError(e.message));
+        return () => { alive.current = false; };
+      }, []);
+
+      const workspaces = (inv && inv.workspaces) || [];
+      const totalBytes = workspaces.filter((workspace) => selected.includes(workspace.id))
+        .reduce((sum, workspace) => sum + (workspace.bytes || 0), 0);
+
+      function toggle(id, checked) {
+        setSelected((current) => (checked ? [...current, id] : current.filter((item) => item !== id)));
+      }
+
+      async function run() {
+        setError(null); setBusy('run'); setTask(null);
+        try {
+          const started = await postJson('/export/run', {
+            workspaceIds: selected, targetPlatform, outDir: outDir.trim(),
+            includeFiles, includeAttachments, includePlugins,
+          });
+          let current = null;
+          for (let attempt = 0; attempt < 900; attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 800));
+            if (!alive.current) return;
+            current = await call('/tasks?id=' + encodeURIComponent(started.taskId));
+            setTask(current);
+            if (current.state !== 'running') break;
+          }
+        } catch (e) { setError(e.message); }
+        finally { setBusy(''); }
+      }
+
+      if (!inv) {
+        return h('div', { className: 'wrel-card' },
+          h('h2', null, '导出（旧电脑）'),
+          h('p', { className: 'wrel-muted' }, error ? ('读取工作区失败：' + error) : '正在读取工作区…'));
+      }
+
+      const result = task && task.state === 'done' ? task.result : null;
+
+      return h('div', { className: 'wrel-card' },
+        h('h2', null, '导出（旧电脑）'),
+        h('p', { className: 'wrel-hint' }, '勾选要带走的工作区，导出为每项目一个 .dshmig（ZIP），连同项目文件一起打包。'),
+        h('div', { className: 'wrel-row', style: { marginBottom: 8 } },
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => setSelected(workspaces.map((workspace) => workspace.id)) }, '全选'),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => setSelected([]) }, '清空'),
+          h('span', { className: 'wrel-muted' }, '已选 ' + selected.length + ' 个工作区 · ' + formatBytes(totalBytes))),
+        h('div', { className: 'wrel-scroll' },
+          h('table', { className: 'wrel-table' },
+            h('thead', null, h('tr', null, h('th', null, ''), h('th', null, '工作区'), h('th', null, '路径'), h('th', null, '会话'), h('th', null, '体积'))),
+            h('tbody', null, workspaces.map((workspace) => h('tr', { key: workspace.id },
+              h('td', null, h('input', { type: 'checkbox', checked: selected.includes(workspace.id), onChange: (event) => toggle(workspace.id, event.target.checked) })),
+              h('td', null, workspace.title || '(未命名)'),
+              h('td', { className: 'wrel-mono' }, workspace.path),
+              h('td', null, String(workspace.sessionCount || 0)),
+              h('td', null, formatBytes(workspace.bytes))))))),
+        h('div', { className: 'wrel-row', style: { marginTop: 14 } },
+          h('label', { className: 'wrel-field', style: { margin: 0, flex: '1 1 220px' } },
+            h('label', null, '目标系统'),
+            h('select', { className: 'wrel-select', value: targetPlatform, onChange: (event) => setTargetPlatform(event.target.value) },
+              h('option', { value: 'windows' }, 'Windows（或与当前相同 ' + (inv.hostPlatform || '') + '）'),
+              h('option', { value: 'macos' }, 'macOS'),
+              h('option', { value: 'linux' }, 'Linux')))),
+        h('div', { className: 'wrel-field' },
+          h('label', null, '导出位置（留空用 ' + (inv.migrationsDir || '~/.dsh/migrations') + '）'),
+          h(DirPicker, { value: outDir, onChange: setOutDir, placeholder: 'E:\\导出' })),
+        h('div', { className: 'wrel-row', style: { marginBottom: 12 } },
+          h('label', { className: 'wrel-check', style: { margin: 0 } },
+            h('input', { type: 'checkbox', checked: includeFiles, onChange: (event) => setIncludeFiles(event.target.checked) }),
+            h('span', null, '同时打包项目文件')),
+          h('label', { className: 'wrel-check', style: { margin: 0 } },
+            h('input', { type: 'checkbox', checked: includeAttachments, onChange: (event) => setIncludeAttachments(event.target.checked) }),
+            h('span', null, '同时打包图片附件')),
+          inv.plugins && inv.plugins.count > 0
+            ? h('label', { className: 'wrel-check', style: { margin: 0 } },
+              h('input', { type: 'checkbox', checked: includePlugins, onChange: (event) => setIncludePlugins(event.target.checked) }),
+              h('span', null, '记录插件清单（' + inv.plugins.count + ' 个）')) : null),
+        h('div', { className: 'wrel-row' },
+          h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy || selected.length === 0, onClick: run },
+            busy === 'run' ? '导出中…' : ('开始导出（' + selected.length + ' 个项目）'))),
+        h(TaskProgress, { task }),
+        result ? h('div', { className: 'wrel-ok', style: { marginTop: 10 } },
+          '导出完成：' + result.workspaces + ' 个工作区 · ' + result.sessions + ' 个会话 · ' + formatBytes(result.bytes)
+          + (result.files.length ? '；文件：' + result.files.join('、') : '')
+          + (result.largeFiles && result.largeFiles.length ? '；' + result.largeFiles.length + ' 个超限文件已放入 .large 目录' : '')) : null);
+    }
+
+    function MigratePanel() {
+      return h('div', { className: 'wrel-card' },
+        h('h2', null, '跨机搬家'),
+        h('p', { className: 'wrel-hint' }, '把工作区、项目成果与对话内容打包带走，在新电脑上还原。导出在旧电脑做，导入在新电脑做。'),
+        h(ExportView));
+    }
+
     // 合入面板的统一入口：上游组件被构建层拦截后收在 window.__WREL_VENDOR_VIEWS__，
     // 这里按能力 id 取出来直接渲染在本页面标签内。
     function vendorView(cap) {
@@ -850,7 +1013,8 @@ window.__ModuleLoader__.load({
             h('h2', null, '跨机持续同步'),
             h('p', { className: 'wrel-hint' }, '会话、附件、设置与项目文件通过你自己的私有 Git 仓库在两台电脑之间双向同步；配置保存在本机，不需要打开其它页面。'),
             h(SyncConfig)) : null,
-          tab === 'export' ? h(CapabilityCard, {
+          tab === 'export' ? h(MigratePanel, null, null) : null,
+          tab === 'export' && false ? h(CapabilityCard, {
             cap: activeCap,
             busy: Boolean(activeCap && capBusy === activeCap.id),
             message: capMsg,
