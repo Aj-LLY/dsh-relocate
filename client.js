@@ -151,7 +151,21 @@ window.__ModuleLoader__.load({
 .wrel-picker-list{max-height:220px;overflow-y:auto;margin-top:8px;display:flex;flex-direction:column;gap:2px}
 .wrel-dir{text-align:left;border:0;background:transparent;padding:6px 8px;border-radius:6px;font-size:13px;cursor:pointer;color:inherit;font-family:inherit}
 .wrel-dir:hover{background:var(--dsw-alias-bg-3,#eef1f6);color:#2f56d8}
-.wrel-nav-icon{display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;cursor:pointer}
+.wrel-modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.32);display:flex;align-items:center;justify-content:center;z-index:60}
+.wrel-modal{width:min(860px,92vw);max-height:82vh;background:var(--dsw-alias-bg-1,#fff);border-radius:14px;box-shadow:0 18px 48px rgba(15,23,42,.24);display:flex;flex-direction:column;overflow:hidden}
+.wrel-modal-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--dsw-alias-border-1,#eef1f4)}
+.wrel-modal-body{display:flex;min-height:0;flex:1}
+.wrel-modal-side{width:168px;border-right:1px solid var(--dsw-alias-border-1,#eef1f4);padding:10px 8px;overflow-y:auto}
+.wrel-side-item{display:block;width:100%;text-align:left;border:0;background:transparent;padding:7px 10px;border-radius:8px;font-size:13px;cursor:pointer;color:inherit;font-family:inherit}
+.wrel-side-item:hover{background:var(--dsw-alias-bg-2,#f4f6f9);color:#2f56d8}
+.wrel-modal-main{flex:1;min-width:0;padding:10px 12px;display:flex;flex-direction:column;min-height:0}
+.wrel-modal-list{flex:1;overflow-y:auto;border:1px solid var(--dsw-alias-border-1,#eef1f4);border-radius:8px}
+.wrel-modal-list .wrel-table{margin:0}
+.wrel-crumbs{display:flex;align-items:center;flex-wrap:wrap;gap:2px;font-size:12px;overflow-x:auto;white-space:nowrap}
+.wrel-crumb{border:0;background:transparent;padding:2px 4px;border-radius:6px;cursor:pointer;font-size:12px;color:#2f56d8;font-family:inherit}
+.wrel-crumb:hover{background:var(--dsw-alias-bg-2,#f4f6f9)}
+.wrel-dir-icon{opacity:.85}
+.wrel-modal-foot{display:flex;gap:10px;align-items:center;padding:12px 16px;border-top:1px solid var(--dsw-alias-border-1,#eef1f4)}.wrel-nav-icon{display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;cursor:pointer}
 `;
 
     function norm(p) { return String(p || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase(); }
@@ -342,15 +356,9 @@ window.__ModuleLoader__.load({
         message ? h('p', { className: message.ok ? 'wrel-ok' : 'wrel-error', style: { marginTop: 10 } }, message.text) : null);
     }
 
-    // 通用目录选择：输入框 + 浏览（用插件的 /browse 契约）
+    // 通用目录选择：输入框 + 「浏览…」打开「另存为」式的模态选择器。
     function DirPicker(props) {
       const [open, setOpen] = useState(false);
-      const [data, setData] = useState(null);
-      const [error, setError] = useState(null);
-      async function go(path) {
-        try { setData(await call('/browse?path=' + encodeURIComponent(path || ''))); setError(null); }
-        catch (e) { setError(e.message); }
-      }
       return h('div', null,
         h('div', { className: 'wrel-row' },
           h('input', {
@@ -360,18 +368,106 @@ window.__ModuleLoader__.load({
             style: { flex: '1 1 320px' },
             onChange: (event) => props.onChange(event.target.value),
           }),
-          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => { setOpen((v) => !v); if (!data) go(props.value || ''); } }, open ? '收起浏览' : '浏览…')),
-        open ? h('div', { className: 'wrel-picker' },
-          h('div', { className: 'wrel-row' },
-            h('span', { className: 'wrel-mono' }, (data && data.path) || '此电脑'),
-            data && data.parent ? h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => go(data.parent) }, '上一级') : null,
-            h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', 'data-primary': 'true', disabled: !(data && data.path), onClick: () => { props.onChange(data.path); setOpen(false); } }, '选此目录')),
-          error ? h('p', { className: 'wrel-error' }, error) : null,
-          h('div', { className: 'wrel-picker-list' }, ((data && data.entries) || []).map((entry) => h('button', {
-            key: entry.path, className: 'wrel-dir', type: 'button', onClick: () => go(entry.path),
-          }, entry.name)))) : null);
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => setOpen(true) }, '浏览…')),
+        open ? h(DirModal, {
+          value: props.value || '',
+          onPick: (path) => { props.onChange(path); setOpen(false); },
+          onClose: () => setOpen(false),
+        }) : null);
     }
 
+    function dirTime(ms) {
+      if (!ms) return '';
+      try {
+        const date = new Date(ms);
+        const pad = (value) => String(value).padStart(2, '0');
+        return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+      } catch { return ''; }
+    }
+
+    function DirModal(props) {
+      const [places, setPlaces] = useState([]);
+      const [data, setData] = useState(null);
+      const [current, setCurrent] = useState(props.value || '');
+      const [typed, setTyped] = useState(props.value || '');
+      const [error, setError] = useState(null);
+      const [loading, setLoading] = useState(false);
+
+      const go = useCallback(async (path) => {
+        setLoading(true); setError(null);
+        try {
+          const result = await call('/browse?path=' + encodeURIComponent(path || ''));
+          setData(result);
+          setCurrent(result.path || '');
+          setTyped(result.path || '');
+        } catch (e) { setError(e.message); }
+        finally { setLoading(false); }
+      }, []);
+
+      useEffect(() => {
+        call('/places').then((result) => setPlaces(result.places || [])).catch(() => {});
+        go(props.value || '');
+      }, []);
+
+      const segments = String(current || '').split(/[\\/]+/).filter(Boolean);
+      const crumbs = [h('button', { key: 'root', className: 'wrel-crumb', type: 'button', onClick: () => go('') }, '此电脑')];
+      let acc = '';
+      for (let index = 0; index < segments.length; index += 1) {
+        const segment = segments[index];
+        if (index === 0 && /^[A-Za-z]:$/.test(segment)) acc = segment + '\\';
+        else acc = acc === '' ? segment : (acc.endsWith('\\') ? acc + segment : acc + '\\' + segment);
+        crumbs.push(h('span', { key: 'sep' + index, className: 'wrel-muted' }, ' › '));
+        crumbs.push(h('button', { key: 'seg' + index, className: 'wrel-crumb', type: 'button', onClick: () => go(acc) }, segment));
+      }
+
+      const rows = [];
+      for (const entry of (data && data.entries) || []) {
+        rows.push(h('tr', { key: entry.path, className: 'wrel-dir-row', onClick: () => go(entry.path) },
+          h('td', null, h('span', { className: 'wrel-dir-icon' }, '📁'), ' ', entry.name),
+          h('td', null, dirTime(entry.mtime))));
+      }
+
+      const sidePanel = h('div', { className: 'wrel-modal-side' },
+        h('div', { className: 'wrel-muted', style: { marginBottom: 6 } }, '位置'),
+        places.map((place) => h('button', {
+          key: place.path, className: 'wrel-side-item', type: 'button', onClick: () => go(place.path),
+        }, place.label)),
+        h('button', { className: 'wrel-side-item', type: 'button', onClick: () => go('') }, '此电脑（盘符）'));
+
+      const listPanel = h('div', { className: 'wrel-modal-list' },
+        h('table', { className: 'wrel-table' },
+          h('thead', null, h('tr', null, h('th', null, '名称'), h('th', null, '修改时间'))),
+          h('tbody', null, rows.length ? rows : h('tr', null, h('td', { colSpan: 2, className: 'wrel-muted' }, loading ? '读取中…' : '没有子目录')))));
+
+      const mainPanel = h('div', { className: 'wrel-modal-main' },
+        h('div', { className: 'wrel-row', style: { marginBottom: 8 } },
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', disabled: !(data && data.parent), onClick: () => go(data.parent) }, '↑ 上一级'),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', disabled: loading, onClick: () => go(current) }, '刷新'),
+          h('div', { className: 'wrel-crumbs' }, crumbs)),
+        error ? h('p', { className: 'wrel-error' }, error) : null,
+        listPanel);
+
+      const footPanel = h('div', { className: 'wrel-modal-foot' },
+        h('input', {
+          value: typed, spellCheck: false, style: { flex: '1 1 300px' },
+          onChange: (event) => setTyped(event.target.value),
+        }),
+        h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', onClick: () => props.onPick(typed.trim() || current) }, '选择此目录'),
+        h('button', { className: 'wrel-btn', type: 'button', onClick: props.onClose }, '取消'));
+
+      const bodyPanel = h('div', { className: 'wrel-modal-body' }, sidePanel, mainPanel);
+      const dialog = h('div', { className: 'wrel-modal', role: 'dialog', 'aria-label': '选择目录' },
+        h('div', { className: 'wrel-modal-head' },
+          h('b', null, '选择目录'),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: props.onClose }, '✕')),
+        bodyPanel,
+        footPanel);
+
+      return h('div', {
+        className: 'wrel-modal-mask',
+        onClick: (event) => { if (event.target === event.currentTarget) props.onClose(); },
+      }, dialog);
+    }
     function formatBytes(bytes) {
       const value = Number(bytes) || 0;
       if (value < 1024) return value + ' B';
