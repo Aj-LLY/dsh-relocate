@@ -36,10 +36,10 @@
     "author":  "dsh-workspace-relocate contributors",
     "repository":  {
                        "type":  "git",
-                       "url":  "https://github.com/USERNAME/dsh-workspace-relocate.git"
+                       "url":  "https://github.com/Aj-LLY/dsh-relocate.git"
                    },
     "bugs":  {
-                 "url":  "https://github.com/USERNAME/dsh-workspace-relocate/issues"
+                 "url":  "https://github.com/Aj-LLY/dsh-relocate/issues"
              },
-    "homepage":  "https://github.com/USERNAME/dsh-workspace-relocate#readme"
+    "homepage":  "https://github.com/Aj-LLY/dsh-relocate#readme"
 }
