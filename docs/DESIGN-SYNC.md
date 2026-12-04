@@ -101,3 +101,9 @@
 - 附件 >100 MiB 跳过并警告；会话日志 >100 MiB 记警告（仍上传，避免丢会话）；
 - 旧格式会话（`session.jsonl` 纯文本）按第 0 代参与行级比较；
 - 关于「设置 schema 对齐」：实测 DSH 的设置主要存于浏览器 localStorage（LevelDB），文件侧 `desktop/settings.json` 仅含更新开关，因此设置投影保持「可配置白名单」策略，并在文档中注明限制。
+### v0.10.5：代际唯一性、旧打包跨度、attach 链路验证
+
+- 代际处理：DSH 只认 `session.v4.jsonl.zstd`；非规范代际文件（如 v5、纯文本 v4）不再复制成杂文件，而是作为历史版本另存到 `sync-conflicts/…-generation-*` 并记 warning；
+- 同代际多文件：判定为歧义，跳过覆盖、保留双方（本机不动，远端另存）；
+- 旧格式（v0/v1 打包）：对纯文本 `session.jsonl` 做启发式跨度检查（顺序/负数/越界），只提醒；
+- attach 链路：本机模拟 `workspaceRegistry` 钩子验证通过（新会话 3 帧、attach 收到匹配 id 与 cwd）。
