@@ -220,16 +220,14 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'wrel-field' },
         h('label', null, '目标根目录（复制出来的工作区放在这里）'),
         props.manual
-          ? h('div', { className: 'wrel-row' },
-            h('input', {
+          ? h('div', null,
+            h(DirPicker, {
               value,
-              spellCheck: false,
-              style: { flex: '1 1 320px' },
+              onChange: props.onChange,
               placeholder: 'C:\\Users\\<你>\\Documents\\deepseek-harness',
-              onChange: (event) => props.onChange(event.target.value),
             }),
-            h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: props.onBrowse }, '浏览…'),
-            h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: props.onSelect }, '改回推荐'))
+            h('div', { className: 'wrel-row', style: { marginTop: 4 } },
+              h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: props.onSelect }, '改回推荐目录')))
           : h('select', {
             className: 'wrel-select',
             value: inList ? value : '',

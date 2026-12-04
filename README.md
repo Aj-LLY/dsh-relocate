@@ -197,3 +197,8 @@ migrate 引擎用宿主的 `connection` 服务做身份校验；合并挂载时�
 - 上游只作为**内部引擎**：`lib/host/upstream/rpc.js` 记录其路由并在进程内分派，不注册到真实服务器；`migrate.js` / `sync.js` 负责把契约请求翻译成引擎调用；
 - 浏览器端不再打包任何上游客户端：`client.js` 约 80 KB，只含本插件 UI；
 - 「跨机搬家」三个子标签（导出 / 导入 / 会话路径）与「持续同步」配置页全部由本插件自绘。
+### v0.8.7：本地迁移浏览用原生框、上游客户端文件移除
+
+- 「本地迁移 → 目标根目录」的「浏览…」改为优先调用宿主原生目录选择器（同导出/导入页），不支持时回退内置模态框；
+- 仓库中不再保留上游浏览器端源码（`lib/migrate/client.js`、`lib/chatsync/lib/client.js` 已删除），`client.js` 完全由本插件 `client.src.js` 构建；
+- 上游的宿主引擎仍在（`lib/migrate/index.js`、`lib/chatsync/lib/**`），作为内部引擎被 `lib/host/upstream/*` 适配。
