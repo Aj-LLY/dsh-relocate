@@ -20,6 +20,7 @@ import {
   rollbackRelocate,
   verifyHome,
   listBackups,
+  resolveCurrentHome,
 } from './lib/engine.js';
 
 const name = 'dsh-workspace-relocate';
