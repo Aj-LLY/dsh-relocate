@@ -10,6 +10,21 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
 
     const API = '/workspace-relocate/api';
+    const UPDATE_CACHE_KEY = 'wrel:update-check';
+    const UPDATE_CACHE_TTL = 24 * 60 * 60 * 1000;
+
+    function readUpdateCache() {
+      try {
+        const raw = window.localStorage.getItem(UPDATE_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || Date.now() - parsed.at > UPDATE_CACHE_TTL) return null;
+        return parsed.info || null;
+      } catch { return null; }
+    }
+    function writeUpdateCache(info) {
+      try { window.localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({ at: Date.now(), info })); } catch { /* ignore */ }
+    }
     let nav = null;
 
     async function call(path, options) {
@@ -404,6 +419,10 @@ window.__ModuleLoader__.load({
               className: 'wrel-btn', type: 'button', 'data-small': 'true',
               onClick: () => { try { navigator.clipboard.writeText(info.updateCommand); } catch { /* ignore */ } },
             }, '复制更新命令'),
+            result && result.ok ? h('button', {
+              className: 'wrel-btn', type: 'button', 'data-small': 'true',
+              onClick: () => { try { window.location.reload(); } catch { /* ignore */ } },
+            }, '重载页面') : null,
             h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: props.onCheck, disabled: props.checking }, props.checking ? '检查中…' : '重新检查')));
       }
       return h('div', { className: 'wrel-muted' },
@@ -466,7 +485,7 @@ window.__ModuleLoader__.load({
       const [backups, setBackups] = useState([]);
       const [busy, setBusy] = useState('');
       const [error, setError] = useState(null);
-      const [updateInfo, setUpdateInfo] = useState(null);
+      const [updateInfo, setUpdateInfo] = useState(readUpdateCache);
       const [checkingUpdate, setCheckingUpdate] = useState(false);
       const [fromManual, setFromManual] = useState(false);
       const [toManual, setToManual] = useState(false);
@@ -481,9 +500,13 @@ window.__ModuleLoader__.load({
 
       const loadUpdate = useCallback(async () => {
         setCheckingUpdate(true);
-        try { setUpdateInfo(await checkUpdate()); }
-        catch (e) { setUpdateInfo({ installed: '?', hasUpdate: false, error: e.message }); }
-        finally { setCheckingUpdate(false); }
+        try {
+          const info = await checkUpdate();
+          writeUpdateCache(info);
+          setUpdateInfo(info);
+        } catch (e) {
+          setUpdateInfo({ installed: '?', hasUpdate: false, error: e.message });
+        } finally { setCheckingUpdate(false); }
       }, []);
 
       const refreshStatus = useCallback(async () => {
@@ -498,6 +521,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         refreshStatus().catch((e) => setError(e.message));
         getCapabilities().then((data) => setCaps(data.capabilities || [])).catch(() => { /* 旧宿主没有该接口 */ });
+        if (!readUpdateCache()) loadUpdate();
       }, []);
 
       useEffect(() => {
@@ -837,7 +861,7 @@ window.__ModuleLoader__.load({
 
     function SettingsSection(props) {
       const [state, setState] = useState(null);
-      const [updateInfo, setUpdateInfo] = useState(null);
+      const [updateInfo, setUpdateInfo] = useState(readUpdateCache);
       useEffect(() => {
         getStatus().then(setState).catch(() => setState(null));
         checkUpdate().then(setUpdateInfo).catch(() => setUpdateInfo(null));

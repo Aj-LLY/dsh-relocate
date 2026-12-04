@@ -199,3 +199,10 @@ scripts/build-client.mjs 把 UI 与上游浏览器端合成 client.js
 - ChatSync 的前端 bundle 不再打进本插件：持续同步页由本插件自绘（仓库地址、分支、间隔、自动同步、工作区文件、启动拉取、退出推送、立即同步），只调用稳定接口。
 - 浏览器端从 387 KB 降到 169 KB（只保留本插件 UI + 合入的 migrate 面板，且其 API 前缀已改写）。
 - 宿主结构：`lib/host/vendors.js` 负责"录制上游路由 → 改写到本插件命名空间 → 注册到真实 webServer"，异常写入 `%TEMP%\wrel-vendor-error.log`。
+### 更新机制（v0.7.1）
+
+DSH 宿主插件在启动时加载模块，运行中无法替换自身代码；因此"更新"分两步，但**都不需要卸载**：
+
+1. **检查更新**：页面顶部显示当前版本；打开页面时最多每天自动检查一次（结果缓存在 localStorage 的 `wrel:update-check`，24 小时有效），也可以随时点「检查更新」手动触发。
+2. **一键更新**：发现新版本后点「立即更新」，宿主执行 `dsh plugin --profile <当前 profile> add github:Aj-LLY/dsh-relocate`，直接替换 profile 里的插件包（不卸载、不手敲命令）。
+3. **重载页面**：更新成功后出现「重载页面」按钮，浏览器端代码立即换新；宿主编排的部分需要重启 DSH 才生效（这是 DSH 的加载机制）。
