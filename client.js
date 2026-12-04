@@ -340,6 +340,7 @@ window.__ModuleLoader__.load({
       const [settingsVersion, setSettingsVersion] = useState(null);
       const [progress, setProgress] = useState(null);
       const [takeover, setTakeover] = useState(false);
+      const [onboarding, setOnboarding] = useState(null);
 
       const load = useCallback(async () => {
         try {
@@ -355,6 +356,8 @@ window.__ModuleLoader__.load({
             instructions: data.instructions === true,
             settings: Boolean(data.scope && data.scope.settings),
             projectConflictStrategy: data.projectConflictStrategy || 'keep-both',
+            remoteMode: data.remoteMode || 'custom',
+            proxy: data.proxy || '',
           });
           setStartup(data.startup || null);
           setMessage(null);
@@ -362,6 +365,8 @@ window.__ModuleLoader__.load({
           setConflicts(conflictData.conflicts || []);
           const backupData = await call('/sync/backups').catch(() => ({ backups: [] }));
           setBackups(backupData.backups || []);
+          const onboardData = await call('/sync/onboarding').catch(() => null);
+          setOnboarding(onboardData);
           const versionData = await call('/sync/settings/version').catch(() => ({ version: null }));
           setSettingsVersion(versionData.version || null);
           const inventory = await call('/export/inventory').catch(() => null);
@@ -395,6 +400,8 @@ window.__ModuleLoader__.load({
               autoPushOnExit: form.autoPushOnExit,
               instructions: form.instructions,
               projectConflictStrategy: form.projectConflictStrategy,
+              remoteMode: form.remoteMode,
+              proxy: form.proxy,
               scope: { settings: Boolean(form.settings), projects: Boolean(form.workspaceSync) },
             },
           });
@@ -421,7 +428,43 @@ window.__ModuleLoader__.load({
           h('span', null, '模式 ', h('b', null, form.enabled ? '自动' : '手动')),
           h('span', null, '远端 ', h('span', { className: 'wrel-mono' }, form.remote || '（未配置）')),
           startup ? h('span', null, '启动同步 ', h('b', null, startup.phase || '未知')) : null),
+        h('div', { className: 'wrel-field' },
+          h('label', null, '连接方式'),
+          h('select', {
+            className: 'wrel-select', value: form.remoteMode,
+            onChange: (event) => set('remoteMode', event.target.value),
+          },
+            h('option', { value: 'auto-github' }, 'GitHub 默认私有仓库（dsh-sync）'),
+            h('option', { value: 'custom' }, '自定义仓库地址（GitHub/Gitee/GitLab/自建）'))),
+        onboarding && form.remoteMode === 'auto-github' ? h('div', { className: 'wrel-card', style: { padding: '10px 12px', marginBottom: 12 } },
+          h('p', { className: 'wrel-muted' },
+            !onboarding.gh.installed
+              ? '未检测到 GitHub CLI（gh）。安装后可一键创建/复用 dsh-sync 私有仓库。'
+              : onboarding.gh.authed
+                ? ('GitHub CLI 已登录：' + (onboarding.gh.user || '未知账号'))
+                : 'GitHub CLI 已安装但未登录，请先在终端执行下方命令。'),
+          h('div', { className: 'wrel-row' },
+            h('button', {
+              className: 'wrel-btn', type: 'button', 'data-primary': 'true', 'data-small': 'true',
+              disabled: !(onboarding.gh.installed && onboarding.gh.authed),
+              onClick: async () => {
+                try {
+                  const result = await postJson('/sync/github/connect', { confirm: true });
+                  setMessage({ ok: true, text: '默认仓库已' + (result.created ? '创建' : '复用') + '：' + result.remote + '（请再点「保存配置」持久化）' });
+                  set('remote', result.remote);
+                  set('remoteMode', 'auto-github');
+                  const data = await call('/sync/onboarding').catch(() => null);
+                  setOnboarding(data);
+                } catch (e) { setMessage({ ok: false, text: '连接失败：' + e.message }); }
+              },
+            }, '使用默认仓库并继续')),
+          h('details', { style: { marginTop: 8 } },
+            h('summary', { className: 'wrel-muted' }, '登录帮助 / 其他托管站'),
+            h('pre', { className: 'wrel-mono', style: { whiteSpace: 'pre-wrap', margin: '6px 0' } },
+              (onboarding.hints.github || []).join('\n') + '\n\n' + (onboarding.hints.other || []).join('\n')),
+            h('ul', { className: 'wrel-muted' }, (onboarding.hints.notes || []).map((note) => h('li', { key: note }, note))))) : null,
         h(Field, { label: '私有仓库地址（例如 git@github.com:you/dsh-sync.git）', value: form.remote, onChange: (value) => set('remote', value) }),
+        h(Field, { label: '代理（留空自动读取系统代理；也可填 http://127.0.0.1:7890）', value: form.proxy, onChange: (value) => set('proxy', value) }),
         h(Field, { label: '分支', value: form.branch, onChange: (value) => set('branch', value) }),
         h(Field, { label: '自动同步间隔（秒）', value: String(form.intervalSeconds), onChange: (value) => set('intervalSeconds', Number(value) || 300) }),
         h('div', { className: 'wrel-row', style: { marginBottom: 12 } },

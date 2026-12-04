@@ -107,3 +107,11 @@
 - 同代际多文件：判定为歧义，跳过覆盖、保留双方（本机不动，远端另存）；
 - 旧格式（v0/v1 打包）：对纯文本 `session.jsonl` 做启发式跨度检查（顺序/负数/越界），只提醒；
 - attach 链路：本机模拟 `workspaceRegistry` 钩子验证通过（新会话 3 帧、attach 收到匹配 id 与 cwd）。
+### v0.10.6：GitHub 默认仓库、登录帮助与代理
+
+- 「连接方式」可选：GitHub 默认私有仓库（dsh-sync）/ 自定义地址；
+- 默认仓库：`gh` 已安装且已登录时，点「使用默认仓库并继续」自动创建或复用 `<账号>/dsh-sync` 私有仓库并填入地址；未登录时给出终端命令提示；
+- 登录帮助：页面内展示 `gh auth login --hostname github.com --git-protocol https --web`、`git ls-remote`、`ssh-keygen` 等命令；
+- 代理：配置新增 `proxy`，留空或 `auto` 时自动读取 Windows 系统代理，网络操作（fetch/push/私有校验/gh）统一使用；
+- 新契约：`GET /sync/onboarding`、`POST /sync/github/connect {confirm}`。
+- 本机实测：gh 2.106.1 已安装但未登录，`/sync/onboarding` 返回 `authed:false` 与登录错误原文，`connect` 返回可操作的提示而不是静默失败。
