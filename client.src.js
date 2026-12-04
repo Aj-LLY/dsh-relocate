@@ -38,8 +38,8 @@ window.__ModuleLoader__.load({
       }
       return payload;
     }
-    const syncGet = (path) => fetchJson('/dsh-sync/api' + path);
-    const syncPost = (path, body) => fetchJson('/dsh-sync/api' + path, {
+    const syncGet = (path) => fetchJson('/workspace-relocate/api/sync' + path);
+    const syncPost = (path, body) => fetchJson('/workspace-relocate/api/sync' + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
     });
 
@@ -314,8 +314,8 @@ window.__ModuleLoader__.load({
     function vendorView(cap) {
       const views = (typeof window !== 'undefined' && window.__WREL_VENDOR_VIEWS__) || null;
       if (!views) return h('p', { className: 'wrel-muted' }, '合入面板尚未加载。');
-      const bucket = views[cap.id === 'workspace-migrate' ? 'migrate' : 'chatsync'];
-      const key = cap.id === 'workspace-migrate' ? 'migration' : 'dsh-sync-panel';
+      const bucket = views.migrate;
+      const key = 'migration';
       const entry = bucket && bucket[key];
       if (!entry || !entry.component) {
         const errors = (typeof window !== 'undefined' && window.__WREL_VENDOR_ERRORS__) || {};

@@ -171,3 +171,9 @@ scripts/build-client.mjs 把 UI 与上游浏览器端合成 client.js
 - `POST /dsh-sync/api/run`（立即同步）
 
 表单包含：私有仓库地址、分支、自动同步间隔、自动同步开关、同步工作区文件、启动时拉取、退出时推送，以及「保存配置 / 立即同步 / 重新读取」。同步引擎与 ChatSync 完全一致，只是界面由本插件提供。
+### v0.7.0：上游引擎并入本插件命名空间
+
+- 上游引擎不再对外暴露自己的 API：`/dsh-sync/api/*` → `/workspace-relocate/api/sync/*`，`/api/dsh-migrate/*` → `/workspace-relocate/api/migrate/*`，`/api/dsh-session-path/*` → `/workspace-relocate/api/migrate-session-path/*`；实测路由 54 条，旧前缀 0 条。
+- ChatSync 的前端 bundle 不再打进本插件：持续同步页由本插件自绘（仓库地址、分支、间隔、自动同步、工作区文件、启动拉取、退出推送、立即同步），只调用稳定接口。
+- 浏览器端从 387 KB 降到 169 KB（只保留本插件 UI + 合入的 migrate 面板，且其 API 前缀已改写）。
+- 宿主结构：`lib/host/vendors.js` 负责"录制上游路由 → 改写到本插件命名空间 → 注册到真实 webServer"，异常写入 `%TEMP%\wrel-vendor-error.log`。

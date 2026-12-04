@@ -1,7 +1,4 @@
-// 把本插件的 UI 与两个上游插件的浏览器端 bundle 合成一个文件。
-// 上游代码原样保留在 vendor/ 下（含各自 LICENSE），这里只做包装层改写：
-//   window.__ModuleLoader__.load({ id, factory(require){ ... } })
-//   ->  function vendorX(require){ ... }
+// 构建：本插件 UI + 合入的 dsh-workspace-migrate 浏览器端（API 前缀改写为本插件命名空间）。
 // 生成物 client.js 由本脚本产出，请勿手改。
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -18,18 +15,19 @@ function extractFactory(source, label) {
   const match = /factory\s*(?::\s*)?\(?\s*require\s*\)?\s*(?:=>\s*)?\{/.exec(rest);
   if (!match) throw new Error('无法识别 factory 定义: ' + label);
   let body = rest.slice(match.index + match[0].length);
-  // 去掉结尾的 `});` / `})`，再去掉 factory 自身的收尾 `}` 或 `},`
   body = body.replace(/\s*\}\);?\s*$/, '');
   body = body.replace(/\s*\},?\s*$/, '');
   return body;
 }
 
 const own = extractFactory(read('client.src.js'), 'client.src.js');
-const migrate = extractFactory(read('lib/migrate/client.js'), 'lib/migrate/client.js');
-const chatsync = extractFactory(read('lib/chatsync/lib/client.js'), 'lib/chatsync/lib/client.js');
+let migrate = extractFactory(read('lib/migrate/client.js'), 'lib/migrate/client.js');
+migrate = migrate
+  .split("'/api/dsh-migrate'").join("'/workspace-relocate/api/migrate'")
+  .split("'/api/dsh-session-path'").join("'/workspace-relocate/api/migrate-session-path'");
 
-const out = `// 由 scripts/build-client.mjs 生成；请修改 client.src.js 或 lib/migrate、lib/chatsync 后重新构建。
-// 组成：本插件 UI + 合入的 dsh-workspace-migrate（lij0000-arch）与 dsh-chatsync（dpskk2）浏览器端。
+const out = `// 由 scripts/build-client.mjs 生成；请修改 client.src.js 或 lib/migrate 后重新构建。
+// 组成：本插件 UI + 合入的 dsh-workspace-migrate（lij0000-arch，MIT）浏览器端。
 window.__ModuleLoader__.load({
   id: 'dsh-workspace-relocate',
   factory(require) {
@@ -37,22 +35,39 @@ window.__ModuleLoader__.load({
 ${own}
     })();
 
-    // ---- vendor: dsh-workspace-migrate (MIT, lij0000-arch/dsh-workspace-migrate) ----
+    // ---- 合入的 dsh-workspace-migrate（MIT, lij0000-arch/dsh-workspace-migrate） ----
     function vendorMigrate(require) {
 ${migrate}
     }
 
-    // ---- vendor: dsh-chatsync (MIT, dpskk2/dsh-chatsync) ----
-    function vendorChatsync(require) {
-${chatsync}
+    // 统一入口：上游的槽位注册被拦截，组件收进这里由本插件页面渲染；
+    // 只有非侵入式 overlay 继续交给宿主。
+    const views = { migrate: {} };
+    window.__WREL_VENDOR_VIEWS__ = views;
+
+    function makeCaptureCtx(realCtx, store) {
+      const slots = {
+        inject(name, register) {
+          if (name === 'shell.overlay') return realCtx.slots.inject(name, register);
+          try { return register(); } catch { return undefined; }
+        },
+        register(options, component) {
+          if (options.name === 'shell.overlay') return realCtx.slots.register(options, component);
+          const key = options.id || options.key || options.name;
+          store[key] = { options, component };
+          return () => { delete store[key]; };
+        },
+      };
+      return new Proxy(realCtx, {
+        get(target, prop) {
+          if (prop === 'slots') return slots;
+          const value = Reflect.get(target, prop);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
     }
 
-    const vendors = [
-      { id: 'dsh-workspace-migrate', load: vendorMigrate },
-      { id: 'dsh-chatsync', load: vendorChatsync },
-    ];
-
-    // 上游 UI 需要 locale 服务；宿主未提供时给一个最小桩，避免整块 UI 挂不上。
+    // 上游 UI 需要 locale；宿主未提供或抛错时给一个能注册/翻译的最小实现。
     const localeStub = (() => {
       const dictionaries = new Map();
       const language = 'zh';
@@ -81,41 +96,11 @@ ${chatsync}
             return (name) => {
               let real;
               try { real = typeof target.get === 'function' ? target.get(name) : undefined; }
-              catch { real = undefined; } // cordis 对未 inject 的服务会抛错
+              catch { real = undefined; }
               if (name === 'locale' && !real) return localeStub;
               return real;
             };
           }
-          const value = Reflect.get(target, prop);
-          return typeof value === 'function' ? value.bind(target) : value;
-        },
-      });
-    }
-
-    // 统一入口：上游的侧栏与主面板注册被拦截，组件收进这里，由本插件页面渲染；
-    // 只有非侵入式槽位（启动提示 overlay、同步配置设置分节）继续交给宿主。
-    const views = { migrate: {}, chatsync: {} };
-    window.__WREL_VENDOR_VIEWS__ = views;
-
-    function makeCaptureCtx(realCtx, store) {
-      const forward = (options) => options.name === 'shell.overlay'
-        || (options.name === 'settings.section' && options.id === 'dsh-sync-manage');
-      const slots = {
-        inject(name, register) {
-          if (name === 'shell.overlay') return realCtx.slots.inject(name, register);
-          try { return register(); } catch (error) { if (typeof console !== 'undefined') console.error('[dsh-workspace-relocate] 上游槽位注册失败', name, error); }
-          return undefined;
-        },
-        register(options, component) {
-          if (forward(options)) return realCtx.slots.register(options, component);
-          const key = options.id || options.key || options.name;
-          store[key] = { options, component };
-          return () => { delete store[key]; };
-        },
-      };
-      return new Proxy(realCtx, {
-        get(target, prop) {
-          if (prop === 'slots') return slots;
           const value = Reflect.get(target, prop);
           return typeof value === 'function' ? value.bind(target) : value;
         },
@@ -127,16 +112,13 @@ ${chatsync}
       inject: ['slots'],
       apply(ctx) {
         ownModule.apply(ctx);
-        for (const entry of vendors) {
-          try {
-            const mod = entry.load(require);
-            if (mod && typeof mod.apply === 'function') mod.apply(makeCaptureCtx(vendorCtx(ctx), views[entry.id === 'dsh-workspace-migrate' ? 'migrate' : 'chatsync']));
-          } catch (error) {
-            // 上游 UI 失败不应拖垮本插件，但要把原因留在页面上
-            window.__WREL_VENDOR_ERRORS__ = window.__WREL_VENDOR_ERRORS__ || {};
-            window.__WREL_VENDOR_ERRORS__[entry.id] = (error && (error.stack || error.message)) || String(error);
-            if (typeof console !== 'undefined') console.error('[dsh-workspace-relocate] 合入的 ' + entry.id + ' 未能挂载', error);
-          }
+        try {
+          const mod = vendorMigrate(require);
+          if (mod && typeof mod.apply === 'function') mod.apply(makeCaptureCtx(vendorCtx(ctx), views.migrate));
+        } catch (error) {
+          window.__WREL_VENDOR_ERRORS__ = window.__WREL_VENDOR_ERRORS__ || {};
+          window.__WREL_VENDOR_ERRORS__['dsh-workspace-migrate'] = (error && (error.stack || error.message)) || String(error);
+          if (typeof console !== 'undefined') console.error('[dsh-workspace-relocate] 合入的迁移面板未能挂载', error);
         }
       },
     };
