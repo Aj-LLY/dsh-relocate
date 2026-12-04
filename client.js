@@ -755,7 +755,9 @@ window.__ModuleLoader__.load({
                 h('b', null, group.title || '(无标题)'),
                 h('div', { className: 'wrel-mono' }, group.cwd)),
               h('div', { className: 'wrel-row' },
-                h('span', { className: 'wrel-muted' }, (group.sessions || []).length + ' 个会话'),
+                h('span', { className: 'wrel-muted' },
+                  '显示 ' + (group.sessions || []).length + (typeof group.registeredCount === 'number' ? (' / 登记 ' + group.registeredCount) : '') + ' 个会话'
+                  + (group.hiddenCount ? ('（已隐藏 ' + group.hiddenCount + ' 个）') : '')),
                 h('button', {
                   className: 'wrel-btn', type: 'button', 'data-small': 'true',
                   onClick: () => setForm({ cwd: group.cwd, newCwd: '', copyFiles: true, rewritePaths: true }),
@@ -769,6 +771,7 @@ window.__ModuleLoader__.load({
 
       return h('div', null,
         h('p', { className: 'wrel-hint' }, '就地修改本机会话的工作目录：会话头、日志目录、投影缓存与工作区归属一起换到新路径。'),
+        h('p', { className: 'wrel-muted' }, '列表口径与侧栏一致：不显示子代理会话、空会话与已归档会话；「登记」是工作区表里的会话总数。'),
         h('div', { className: 'wrel-row', style: { marginBottom: 10 } },
           h('input', { value: filter, placeholder: '按标题或路径筛选', onChange: (event) => setFilter(event.target.value), style: { flex: '1 1 240px' } }),
           h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', disabled: !!busy, onClick: load }, '刷新'),
