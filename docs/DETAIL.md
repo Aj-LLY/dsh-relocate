@@ -224,3 +224,10 @@ migrate 引擎用宿主的 `connection` 服务做身份校验；合并挂载时�
 - 「本地迁移 → 目标根目录」的「浏览…」改为优先调用宿主原生目录选择器（同导出/导入页），不支持时回退内置模态框；
 - 仓库中不再保留上游浏览器端源码（`lib/migrate/client.js`、`lib/chatsync/lib/client.js` 已删除），`client.js` 完全由本插件 `client.src.js` 构建；
 - 上游的宿主引擎仍在（`lib/migrate/index.js`、`lib/chatsync/lib/**`），作为内部引擎被 `lib/host/upstream/*` 适配。
+### v0.9.0：持续同步改为本插件自研引擎
+
+- 新增 `lib/host/sync-engine/`（config / git / snapshot / merge / index），完整负责「校验 → 拉取 → 合并 → 提交 → 推送」；
+- 上游 `lib/chatsync` **已删除**，不再被挂载或调用；`/sync/*` 契约改由自研引擎提供；
+- 配置保存在 `~/.dsh/workspace-relocate-sync.json`；首次使用会自动沿用旧 `dsh-sync.json` 的 remote/branch/enabled（只读，不覆盖旧文件）；
+- 写盘前备份到 `~/.dsh/sync/backup-<时间>/`；冲突时本机原件不动，远端版本另存到 `~/.dsh/sync-conflicts/`；
+- 本地 bare 仓库双端对拍验证：A 推送 → B 拉取到会话与工作区登记；冲突场景本机内容未被覆盖、远端版本已另存。

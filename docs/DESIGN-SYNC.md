@@ -1,0 +1,60 @@
+# 持续同步（自研引擎）设计
+
+状态：实施中（v0.9.x）。目标：不再依赖上游 chatsync 引擎，由本插件实现同步语义。
+
+## 1. 数据面
+
+| 类别 | 来源 | 仓库内路径 |
+| --- | --- | --- |
+| 会话 | `<home>/sessions/**/session.v4.jsonl.zstd` 及其它文件 | `sessions/...`（保持相对结构） |
+| 工作区登记 | `<home>/storages/workspace.json` | `storages/workspace.json` |
+| 附件 | `<home>/attachments/**` | `attachments/...` |
+| 设置（可选） | 白名单字段 | `settings/profile.json` |
+| 项目文件（可选） | 各工作区目录树（排除 node_modules/.git 等） | `projects/<workspaceId>/...` |
+
+配置保存在 `<home>/workspace-relocate-sync.json`，字段：`remote / branch / enabled / scope{sessions,attachments,settings,projects} / instructions / proxy / workspacePaths`。
+
+## 2. 同步流程（run）
+
+1. **校验**：remote 非空；HTTPS 地址匿名 `ls-remote` 必须失败（证明私有）；失败/超时停止。
+2. **工作树**：`<home>/sync/work` 持久 Git 仓库；首次 init + remote add，之后 set-url。
+3. **取回**：`git fetch origin <branch>`；若远端有：`checkout -B pull FETCH_HEAD`。
+4. **应用远端到本机**（先备份到 `<home>/sync/backup-<ts>/`）：
+   - 会话：按「代际更高 / 前缀包含 / 冲突」规则合并；冲突时本机原件不变，远端另存到 `conflicts/<id>/`。
+   - 工作区登记：按 id 并集合并 `sessionIds`，路径保持本机既有值。
+   - 项目文件：按 `workspacePaths[workspaceId]`（缺省用登记的 path）取回，存在不覆盖。
+5. **提交本机**：把本机快照写入工作树，`git add -A`、`commit`（无变更则跳过）。
+6. **推送**：`git push origin HEAD:<branch>`。
+7. 记录 `lastRun`（时间、拉取/推送文件数、冲突数、错误）到配置旁的状态文件。
+
+## 3. 会话合并规则
+
+- 只有一侧存在 → 取存在的一侧；
+- 两边相同 → 跳过；
+- 一边是另一边的事件前缀 → 取较长者（更完整）；
+- 否则为冲突：保留本机，远端写入 `conflicts/<sessionId>/<timestamp>`，并在状态里计冲突数；
+- 无法解析的日志（非 zstd 帧/损坏）→ 保留双方原件，计入 `unreadable`。
+
+代际判定沿用文件名与内容长度；后续里程碑再引入日志代际编号。
+
+## 4. 里程碑
+
+| 阶段 | 内容 | 状态 |
+| --- | --- | --- |
+| S1 | config / git / snapshot / merge 核心；`/sync/*` 契约切到自研引擎；本地 bare 仓库双端对拍 | 本版 |
+| S2 | 私库校验、同步前备份、冲突另存展示、恢复入口 | 待做 |
+| S3 | 项目文件路径映射、设置白名单投影、启动/退出自动同步 | 待做 |
+| S4 | 冲突对比页、历史代际、设备回执 | 待做 |
+
+## 5. 与上游的边界
+
+- 上游 `lib/chatsync` 仅作为行为参考保留在仓库（不参与构建、不被调用）；
+- 对外契约不变：`/sync/status|config|run|offline`；
+- 任何写盘都由本插件引擎完成，写前先备份。
+### v0.9.0：持续同步改为本插件自研引擎
+
+- 新增 `lib/host/sync-engine/`（config / git / snapshot / merge / index），完整负责「校验 → 拉取 → 合并 → 提交 → 推送」；
+- 上游 `lib/chatsync` **已删除**，不再被挂载或调用；`/sync/*` 契约改由自研引擎提供；
+- 配置保存在 `~/.dsh/workspace-relocate-sync.json`；首次使用会自动沿用旧 `dsh-sync.json` 的 remote/branch/enabled（只读，不覆盖旧文件）；
+- 写盘前备份到 `~/.dsh/sync/backup-<时间>/`；冲突时本机原件不动，远端版本另存到 `~/.dsh/sync-conflicts/`；
+- 本地 bare 仓库双端对拍验证：A 推送 → B 拉取到会话与工作区登记；冲突场景本机内容未被覆盖、远端版本已另存。
