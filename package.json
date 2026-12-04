@@ -1,6 +1,6 @@
 {
     "name":  "dsh-workspace-relocate",
-    "version":  "0.10.1",
+    "version":  "0.10.2",
     "type":  "module",
     "description":  "A migration workbench for DSH workspaces and sessions: local relocate (copy workspaces and sessions, rewrite only the header frame, verify, roll back), plus merged cross-machine export/import (from dsh-workspace-migrate) and continuous git sync (from dsh-chatsync), with credits to both upstream authors.",
     "keywords":  [

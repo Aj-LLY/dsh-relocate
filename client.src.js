@@ -329,6 +329,14 @@ window.__ModuleLoader__.load({
       const [startup, setStartup] = useState(null);
       const [busy, setBusy] = useState('');
       const [message, setMessage] = useState(null);
+      const [conflicts, setConflicts] = useState([]);
+      const [preview, setPreview] = useState(null);
+      const [doctor, setDoctor] = useState(null);
+      const [paths, setPaths] = useState({});
+      const [workspaces, setWorkspaces] = useState([]);
+      const [detail, setDetail] = useState(null);
+      const [backups, setBackups] = useState([]);
+      const [settingsVersion, setSettingsVersion] = useState(null);
 
       const load = useCallback(async () => {
         try {
