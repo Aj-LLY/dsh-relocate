@@ -1,6 +1,6 @@
 {
     "name":  "dsh-workspace-relocate",
-    "version":  "0.2.5",
+    "version":  "0.3.0",
     "type":  "module",
     "description":  "Move DSH workspaces and sessions to a new path in another DSH home: copy workspace directories, relocate session directories, rewrite only the header frame, verify with DSH ownership rules, and roll back from a backup. Includes a sidebar page, HTTP API and agent tools.",
     "keywords":  [

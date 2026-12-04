@@ -110,3 +110,16 @@ dsh plugin --profile <profile> add github:Aj-LLY/dsh-relocate
 接口：`POST /workspace-relocate/api/update { confirm: true }`。
 
 宿主插件在 DSH 启动时加载，因此「更新文件」与「生效」之间必须有一次重启；这是 DSH 的加载机制，插件无法在运行中替换自身代码。
+### 迁移工作台（v0.3.0）
+
+同一入口下分三个标签页，把「同机换路径」与两类「跨机迁移」放在一起：
+
+| 标签页 | 能力 | 依赖 |
+|---|---|---|
+| 本地迁移 | 本插件自带：复制目录、搬会话目录、改 header cwd、校验、回退 | 无 |
+| 跨机搬家 | 探测 `dsh-workspace-migrate`：未安装可一键安装；已安装显示版本与入口（设置 → 迁移到另一台电脑） | 可选 |
+| 持续同步 | 探测 `@dpskk2/dsh-chatsync`：未安装可一键安装；已安装可跳转到其侧栏「同步」页面 | 可选 |
+
+设计取舍：**不复制上游代码**。两个上游都是 MIT，但按其原有身份独立维护、独立更新；本插件只做「入口统一 + 能力探测 + 一键安装 + 互斥提示」。迁移前请先在「持续同步」页暂停自动同步，避免两边同时改写 `storages/workspace.json`。
+
+接口：`GET /workspace-relocate/api/capabilities`、`POST /workspace-relocate/api/capabilities/install { id, confirm: true }`（安装后自动写入 profile 的 `dsh.profile.bundles`，重启生效）。

@@ -8,9 +8,10 @@
 //   会话文件 = <home>/sessions/<projectKey(header.cwd)>/<id>/session.v4.jsonl.zstd
 //   会话是多帧 zstd，header 单独一帧；只能替换第一帧。
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, copyFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   DEFAULT_TARGET_ROOT,
@@ -194,6 +195,103 @@ function checkUpdate() {
   return result;
 }
 
+// ---------------- 可组合的跨机能力 ----------------
+// 工作台只负责"入口统一 + 探测 + 一键安装"，不复制上游代码；两者都是 MIT。
+const CAPABILITIES = [
+  {
+    id: 'workspace-migrate',
+    package: 'dsh-workspace-migrate',
+    title: '跨机搬家（一次性）',
+    summary: '把工作区、对话与项目文件打包成 .dshmig，在另一台电脑导入；导入时用官方服务重建会话。适合换电脑/搬家。',
+    entryHint: '设置 → 迁移到另一台电脑',
+    panelKey: null,
+    installSpec: 'dsh-workspace-migrate',
+    needs: '离线可用',
+  },
+  {
+    id: 'chatsync',
+    package: '@dpskk2/dsh-chatsync',
+    title: '跨机持续同步',
+    summary: '把会话、附件、设置与项目文件同步到你自己的私有 Git 仓库，两台电脑双向同步并处理冲突。适合长期两台机器来回用。',
+    entryHint: '侧栏 → 同步',
+    panelKey: 'dsh-sync',
+    installSpec: '@dpskk2/dsh-chatsync',
+    needs: '需要 Git 与 GitHub CLI（或其它托管站的私有仓库）',
+  },
+];
+
+function packageDir(packageName) {
+  const profileDir = process.env.DSH_PROFILE_DIR;
+  if (!profileDir) return null;
+  return join(profileDir, 'node_modules', ...packageName.split('/'));
+}
+
+function installedVersionOf(packageName) {
+  try {
+    const dir = packageDir(packageName);
+    if (!dir) return null;
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8').replace(/^\uFEFF/, ''));
+    return pkg.version || '0.0.0';
+  } catch { return null; }
+}
+
+function detectCapabilities() {
+  return CAPABILITIES.map((cap) => {
+    const version = installedVersionOf(cap.package);
+    return {
+      id: cap.id,
+      package: cap.package,
+      title: cap.title,
+      summary: cap.summary,
+      entryHint: cap.entryHint,
+      panelKey: cap.panelKey,
+      needs: cap.needs,
+      installSpec: cap.installSpec,
+      installed: version !== null,
+      version,
+    };
+  });
+}
+
+// 装完把包名写进 profile 的 dsh.profile.bundles（等价于插件管理器的"选中"步骤）。
+function ensureBundleSelected(packageName) {
+  const profileDir = process.env.DSH_PROFILE_DIR;
+  if (!profileDir) return false;
+  try {
+    const file = join(profileDir, 'package.json');
+    const json = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    json.dsh = json.dsh || {};
+    json.dsh.profile = json.dsh.profile || {};
+    const bundles = Array.isArray(json.dsh.profile.bundles) ? json.dsh.profile.bundles : [];
+    if (bundles.includes(packageName)) return false;
+    copyFileSync(file, file + '.bak-relocate');
+    json.dsh.profile.bundles = [packageName, ...bundles];
+    writeFileSync(file, JSON.stringify(json, null, 2) + '\n', 'utf8');
+    return true;
+  } catch { return false; }
+}
+
+function installCapability(id) {
+  const cap = CAPABILITIES.find((entry) => entry.id === id);
+  if (!cap) throw new Error('未知能力: ' + id);
+  const profile = process.env.DSH_PROFILE || 'desktop';
+  const result = { id, package: cap.package, installed: false, version: null, bundleSelected: false, restartRequired: true, output: '', error: null };
+  try {
+    const output = execFileSync('cmd', ['/c', 'dsh', 'plugin', '--profile', profile, 'add', cap.installSpec], {
+      encoding: 'utf8', timeout: 300000, windowsHide: true, env: systemProxyEnv(),
+    });
+    result.output = String(output || '').split('\n').slice(-6).join('\n').trim();
+  } catch (error) {
+    result.error = ((error && error.message) || '安装失败').trim();
+    result.output = ((error && error.stdout ? String(error.stdout) : '') + (error && error.stderr ? String(error.stderr) : '')).split('\n').slice(-8).join('\n').trim();
+    return result;
+  }
+  result.version = installedVersionOf(cap.package);
+  result.installed = result.version !== null;
+  result.bundleSelected = ensureBundleSelected(cap.package);
+  return result;
+}
+
 // 一键更新：在宿主里执行 dsh plugin add，替换 profile 里的插件包。
 // 宿主插件在 DSH 启动时加载，所以更新后必须重启才生效（这是 DSH 的机制，不是插件选择）。
 function runUpdate() {
@@ -254,6 +352,24 @@ function registerRelocateRoutes(ctx, log) {
         sendJson(res, 200, { ok: true, data: listDirectories(url.searchParams.get('path') || '') });
       }),
     },    {
+      method: 'GET',
+      path: '/workspace-relocate/api/capabilities',
+      handler: guard(async (_req, res) => {
+        sendJson(res, 200, { ok: true, data: { capabilities: detectCapabilities() } });
+      }),
+    },
+    {
+      method: 'POST',
+      path: '/workspace-relocate/api/capabilities/install',
+      handler: guard(async (req, res) => {
+        const body = await readBody(req);
+        if (body.confirm !== true) { sendJson(res, 400, { ok: false, error: '需要 confirm: true' }); return; }
+        const result = installCapability(body.id);
+        log(result.installed ? 'info' : 'warn', `安装 ${body.id}: ${result.installed ? '成功 ' + result.version : '失败 ' + result.error}`);
+        sendJson(res, result.installed ? 200 : 500, { ok: result.installed, data: result, error: result.error || undefined });
+      }),
+    },
+    {
       method: 'POST',
       path: '/workspace-relocate/api/update',
       handler: guard(async (req, res) => {
