@@ -59,3 +59,8 @@ realpath(会话 header 里的 cwd) === workspace.path
 - 不迁移源 home 里未登记在任何工作区的孤儿会话（例如子代理会话）。
 - 会话正文里历史工具调用记录的绝对路径不会重写（只影响可读性）。
 - `targetRoot` 只是复制目标根目录，不是 DSH 的默认新建工作区路径。
+
+## 排障
+
+- **本地目录安装（link）还挂着时，不要再用 `github:` 安装同一个包**：pnpm 可能跟随 `node_modules` 里的 junction 清理被链接目录（曾因此删掉过 `.git`）。先 `remove_bundle`，确认 `node_modules` 下该目录已消失，再从 GitHub 安装。
+- 宿主插件不做跨包代际的热更新：替换包来源后需要重启 DSH 才会加载新模块。

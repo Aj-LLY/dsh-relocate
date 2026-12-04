@@ -37,3 +37,8 @@ DSH 判定会话归属用的是 `realpath(header.cwd) === workspace.path`，且�
 - `targetRoot` 只是复制目标根，不是 DSH 默认新建工作区路径。
 
 细节见 `docs/DETAIL.md`。
+
+## Troubleshooting
+
+- **Do not install the same plugin from `github:` while a local-directory install is still linked.** pnpm may follow the `node_modules` junction and clean files inside the linked source directory (this removed a `.git` directory once). Run `plugin_manager remove_bundle`, confirm the directory under `node_modules` is gone, then install from GitHub.
+- Installed from a local directory? Host plugin code is not hot-reloaded across package generations: restart DSH after replacing the package.
