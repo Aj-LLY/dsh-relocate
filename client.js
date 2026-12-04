@@ -408,6 +408,9 @@ window.__ModuleLoader__.load({
       const [task, setTask] = useState(null);
       const [busy, setBusy] = useState('');
       const [error, setError] = useState(null);
+      const [updateSel, setUpdateSel] = useState([]);
+      const [updateTask, setUpdateTask] = useState(null);
+      const [updateBusy, setUpdateBusy] = useState('');
       const alive = useRef(true);
 
       useEffect(() => {
@@ -444,6 +447,21 @@ window.__ModuleLoader__.load({
           }
         } catch (e) { setError(e.message); }
         finally { setBusy(''); }
+      }
+
+      async function runUpdateBundles() {
+        setError(null); setUpdateBusy('run'); setUpdateTask(null);
+        try {
+          const started = await postJson('/export/update', { paths: updateSel });
+          for (let attempt = 0; attempt < 900; attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 800));
+            if (!alive.current) return;
+            const current = await call('/tasks?id=' + encodeURIComponent(started.taskId));
+            setUpdateTask(current);
+            if (current.state !== 'running') break;
+          }
+        } catch (e) { setError(e.message); }
+        finally { setUpdateBusy(''); }
       }
 
       if (!inv) {
@@ -496,7 +514,28 @@ window.__ModuleLoader__.load({
         result ? h('div', { className: 'wrel-ok', style: { marginTop: 10 } },
           '导出完成：' + result.workspaces + ' 个工作区 · ' + result.sessions + ' 个会话 · ' + formatBytes(result.bytes)
           + (result.files.length ? '；文件：' + result.files.join('、') : '')
-          + (result.largeFiles && result.largeFiles.length ? '；' + result.largeFiles.length + ' 个超限文件已放入 .large 目录' : '')) : null);
+          + (result.largeFiles && result.largeFiles.length ? '；' + result.largeFiles.length + ' 个超限文件已放入 .large 目录' : '')) : null,
+        h('div', { style: { marginTop: 18, borderTop: '1px dashed var(--dsw-alias-border-1,#e3e7ec)', paddingTop: 12 } },
+          h('h2', null, '增量更新已有迁移包'),
+          h('p', { className: 'wrel-hint' }, '旧电脑还在用时，刷新同一个包：只追加新事件、按文件增量复制。'),
+          ((inv && inv.bundles) || []).length
+            ? h('div', null,
+              h('div', { className: 'wrel-row', style: { marginBottom: 6 } },
+                h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => setUpdateSel(inv.bundles.map((bundle) => bundle.path)) }, '全选'),
+                h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => setUpdateSel([]) }, '清空'),
+                h('span', { className: 'wrel-muted' }, '已选 ' + updateSel.length + ' 个包')),
+              h('div', { className: 'wrel-scroll' },
+                h('table', { className: 'wrel-table' },
+                  h('thead', null, h('tr', null, h('th', null, ''), h('th', null, '迁移包'), h('th', null, '会话'), h('th', null, '体积'))),
+                  h('tbody', null, inv.bundles.map((bundle) => h('tr', { key: bundle.path },
+                    h('td', null, h('input', { type: 'checkbox', checked: updateSel.includes(bundle.path), onChange: (event) => setUpdateSel((current) => event.target.checked ? [...current, bundle.path] : current.filter((path) => path !== bundle.path)) })),
+                    h('td', null, bundle.name),
+                    h('td', null, String(bundle.sessionCount || 0)),
+                    h('td', null, formatBytes(bundle.bytes))))))),
+              h('button', { className: 'wrel-btn', type: 'button', disabled: !!updateBusy || updateSel.length === 0, onClick: runUpdateBundles },
+                updateBusy === 'run' ? '更新中…' : ('更新选中的 ' + updateSel.length + ' 个包')))
+            : h('p', { className: 'wrel-muted' }, '还没有迁移包（导出后会出现在这里）。'),
+          h(TaskProgress, { task: updateTask })));
     }
 
     const VERDICT_LABEL = {
@@ -655,6 +694,110 @@ window.__ModuleLoader__.load({
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: rollback }, busy === 'rollback' ? '撤销中…' : '撤销本次导入')) : null);
     }
 
+    function SessionPathView() {
+      const [data, setData] = useState(null);
+      const [filter, setFilter] = useState('');
+      const [form, setForm] = useState(null);
+      const [busy, setBusy] = useState('');
+      const [message, setMessage] = useState(null);
+      const [error, setError] = useState(null);
+
+      const load = useCallback(async () => {
+        try { setData(await call('/sessions')); setError(null); }
+        catch (e) { setError(e.message); }
+      }, []);
+      useEffect(() => { load(); }, []);
+
+      async function applyForm() {
+        if (!form || !String(form.newCwd || '').trim()) { setError('请填写新目录'); return; }
+        setBusy('apply'); setError(null); setMessage(null);
+        try {
+          const common = { newCwd: String(form.newCwd).trim(), rewritePaths: form.rewritePaths };
+          const result = form.sessionId
+            ? await postJson('/sessions/apply', { ...common, sessionId: form.sessionId })
+            : await postJson('/sessions/workspace-apply', { ...common, cwd: form.cwd, copyFiles: form.copyFiles });
+          setMessage('已处理：会话 ' + (result.moved || 1) + ' 个，重写路径 ' + (result.rewritten || 0) + ' 处。请完全退出 DSH 再打开。');
+          setForm(null);
+          await load();
+        } catch (e) { setError(e.message); }
+        finally { setBusy(''); }
+      }
+
+      async function reconcile() {
+        setBusy('reconcile'); setError(null); setMessage(null);
+        try {
+          const result = await postJson('/sessions/reconcile', {});
+          setMessage('修复归属完成：挂回 ' + result.attached + ' 个会话。');
+          await load();
+        } catch (e) { setError(e.message); }
+        finally { setBusy(''); }
+      }
+
+      const needle = filter.trim().toLowerCase();
+      const groups = ((data && data.groups) || []).filter((group) => !needle
+        || String(group.title || '').toLowerCase().includes(needle)
+        || String(group.cwd || '').toLowerCase().includes(needle)
+        || (group.sessions || []).some((session) => String(session.title || '').toLowerCase().includes(needle)));
+
+      const groupNodes = [];
+      if (data) {
+        for (const group of groups) {
+          const sessionRows = [];
+          for (const session of group.sessions || []) {
+            sessionRows.push(h('tr', { key: session.id },
+              h('td', null, session.title || String(session.id).slice(0, 8)),
+              h('td', null, String(session.events ?? '')),
+              h('td', null, h('button', {
+                className: 'wrel-btn', type: 'button', 'data-small': 'true',
+                onClick: () => setForm({ sessionId: session.id, cwd: group.cwd, newCwd: '', copyFiles: false, rewritePaths: true }),
+              }, '更换'))));
+          }
+          groupNodes.push(h('div', { key: group.cwd, className: 'wrel-card', style: { padding: '12px 14px', marginBottom: 10 } },
+            h('div', { className: 'wrel-row', style: { justifyContent: 'space-between' } },
+              h('div', null,
+                h('b', null, group.title || '(无标题)'),
+                h('div', { className: 'wrel-mono' }, group.cwd)),
+              h('div', { className: 'wrel-row' },
+                h('span', { className: 'wrel-muted' }, (group.sessions || []).length + ' 个会话'),
+                h('button', {
+                  className: 'wrel-btn', type: 'button', 'data-small': 'true',
+                  onClick: () => setForm({ cwd: group.cwd, newCwd: '', copyFiles: true, rewritePaths: true }),
+                }, '整体更换'))),
+            h('div', { className: 'wrel-scroll', style: { maxHeight: 180 } },
+              h('table', { className: 'wrel-table' },
+                h('thead', null, h('tr', null, h('th', null, '会话'), h('th', null, '事件'), h('th', null, ''))),
+                h('tbody', null, sessionRows)))));
+        }
+      }
+
+      return h('div', null,
+        h('p', { className: 'wrel-hint' }, '就地修改本机会话的工作目录：会话头、日志目录、投影缓存与工作区归属一起换到新路径。'),
+        h('div', { className: 'wrel-row', style: { marginBottom: 10 } },
+          h('input', { value: filter, placeholder: '按标题或路径筛选', onChange: (event) => setFilter(event.target.value), style: { flex: '1 1 240px' } }),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', disabled: !!busy, onClick: load }, '刷新'),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', disabled: !!busy, onClick: reconcile }, busy === 'reconcile' ? '修复中…' : '修复归属')),
+        error ? h('div', { className: 'wrel-error' }, error) : null,
+        message ? h('div', { className: 'wrel-ok' }, message) : null,
+        !data ? h('p', { className: 'wrel-muted' }, '正在读取会话…') : null,
+        data && groups.length === 0 ? h('p', { className: 'wrel-muted' }, '没有匹配的会话。') : null,
+        groupNodes,
+        form ? h('div', { className: 'wrel-card', style: { marginTop: 8 } },
+          h('h2', null, form.sessionId ? '更换单个会话的工作目录' : ('整体更换：' + (form.cwd || ''))),
+          h('div', { className: 'wrel-field' },
+            h('label', null, '新的工作目录'),
+            h(DirPicker, { value: form.newCwd, onChange: (value) => setForm({ ...form, newCwd: value }) })),
+          !form.sessionId ? h('label', { className: 'wrel-check' },
+            h('input', { type: 'checkbox', checked: form.copyFiles, onChange: (event) => setForm({ ...form, copyFiles: event.target.checked }) }),
+            h('span', null, '同时把项目文件复制到新路径')) : null,
+          h('label', { className: 'wrel-check' },
+            h('input', { type: 'checkbox', checked: form.rewritePaths, onChange: (event) => setForm({ ...form, rewritePaths: event.target.checked }) }),
+            h('span', null, '同时改写对话里提到的旧路径')),
+          h('div', { className: 'wrel-row' },
+            h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy, onClick: applyForm }, busy === 'apply' ? '应用中…' : '应用修改'),
+            h('button', { className: 'wrel-btn', type: 'button', onClick: () => setForm(null) }, '取消'),
+            h('span', { className: 'wrel-muted' }, '改完需重启 DSH 生效'))) : null);
+    }
+
     function MigratePanel() {
       const [sub, setSub] = useState('export');
       return h('div', { className: 'wrel-card' },
@@ -662,8 +805,11 @@ window.__ModuleLoader__.load({
         h('p', { className: 'wrel-hint' }, '把工作区、项目成果与对话内容打包带走，在新电脑上还原。导出在旧电脑做，导入在新电脑做。'),
         h('div', { className: 'wrel-tabs', style: { margin: '8px 0 14px' } },
           h('button', { className: 'wrel-tab', type: 'button', 'data-active': sub === 'export', onClick: () => setSub('export') }, '导出（旧电脑）'),
-          h('button', { className: 'wrel-tab', type: 'button', 'data-active': sub === 'import', onClick: () => setSub('import') }, '导入（新电脑）')),
-        sub === 'export' ? h(ExportView) : h(ImportView));
+          h('button', { className: 'wrel-tab', type: 'button', 'data-active': sub === 'import', onClick: () => setSub('import') }, '导入（新电脑）'),
+          h('button', { className: 'wrel-tab', type: 'button', 'data-active': sub === 'path', onClick: () => setSub('path') }, '会话路径')),
+        sub === 'export' ? h(ExportView) : null,
+        sub === 'import' ? h(ImportView) : null,
+        sub === 'path' ? h(SessionPathView) : null);
     }
 
     // 合入面板的统一入口：上游组件被构建层拦截后收在 window.__WREL_VENDOR_VIEWS__，
