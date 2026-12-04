@@ -1,0 +1,39 @@
+# dsh-workspace-relocate
+
+把 DSH 工作区与会话**复制**到另一个 DSH home 下的新路径，并让目标端能正常列出、打开这些会话；支持预演、校验与回退。
+
+## 为什么不是简单搬目录
+
+DSH 判定会话归属用的是 `realpath(header.cwd) === workspace.path`，且会话文件只存放在 `sessions/<projectKey(header.cwd)>/<session-id>/` 下；会话日志还是多帧 zstd（header 单独一帧）。所以「改注册表」「搬目录」「改 header」必须成套做，单独做任何一步都会让会话从工作区消失。
+
+## 安装
+
+在 DSH 的「插件 → 添加插件」里选择本目录；或用 Agent 的 `plugin_manager` 以本目录为 target 安装。
+安装后**重启 DSH**，让宿主加载新的模块（宿主插件不做热更新）。
+
+## 工具
+
+| 工具 | 读/写 | 说明 |
+| --- | --- | --- |
+| `workspace_relocate_status` | 只读 | 列出探测到的 home（`DSH_HOME`、`~/.dsh`、`~/.dsh-community`）、工作区、路径是否存在、违规会话数 |
+| `workspace_relocate_plan` | 只读 | 预演：复制/复用哪些目录，每个会话内容取自源还是保留目标、是否搬目录、是否改 cwd、冲突数 |
+| `workspace_relocate_apply` | 写（需 `confirm: true`） | 执行迁移并写备份 |
+| `workspace_relocate_verify` | 只读 | 按 DSH 真实规则核对 home |
+| `workspace_relocate_backups` | 只读 | 列出可回退备份 |
+| `workspace_relocate_rollback` | 写（需 `confirm: true`） | 还原注册表、搬回目录、恢复文件、删除迁移新建的会话 |
+
+`home` 参数省略时按 `DSH_HOME` → `DSH_PROFILE_DIR` 推导 → 唯一候选 home 的顺序解析；解析失败会列出候选，请显式传参。
+
+## 已验证
+
+- 引擎隔离测试（空目标 home + 真实工作区副本）：规划 2 工作区 / 20 会话 → 执行（20 复制、20 搬目录、20 改写、0 失败）→ 校验 0 问题 → 回退（20 目录搬回、20 新会话注销、注册表还原）→ 校验 0 问题。
+- 真实环境只读校验：官方 home 24 个会话、0 问题；Desktop home 20 个会话、0 问题。
+
+## 限制
+
+- 只读源 home；写入目标 home。目标端正在运行时，重启前不要在该端增删工作区（内存态可能覆盖文件）。`apply` 幂等，可重跑。
+- 不迁移未登记在任何工作区的孤儿会话（例如子代理会话）。
+- 会话正文里历史工具调用记录的绝对路径不重写。
+- `targetRoot` 只是复制目标根，不是 DSH 默认新建工作区路径。
+
+细节见 `docs/DETAIL.md`。
