@@ -337,6 +337,8 @@ window.__ModuleLoader__.load({
       const [detail, setDetail] = useState(null);
       const [backups, setBackups] = useState([]);
       const [settingsVersion, setSettingsVersion] = useState(null);
+      const [progress, setProgress] = useState(null);
+      const [takeover, setTakeover] = useState(false);
 
       const load = useCallback(async () => {
         try {
@@ -351,6 +353,7 @@ window.__ModuleLoader__.load({
             autoPushOnExit: data.autoPushOnExit !== false,
             instructions: data.instructions === true,
             settings: Boolean(data.scope && data.scope.settings),
+            projectConflictStrategy: data.projectConflictStrategy || 'keep-both',
           });
           setStartup(data.startup || null);
           setMessage(null);
@@ -390,6 +393,7 @@ window.__ModuleLoader__.load({
               autoPullOnStart: form.autoPullOnStart,
               autoPushOnExit: form.autoPushOnExit,
               instructions: form.instructions,
+              projectConflictStrategy: form.projectConflictStrategy,
               scope: { settings: Boolean(form.settings), projects: Boolean(form.workspaceSync) },
             },
           });
@@ -400,11 +404,15 @@ window.__ModuleLoader__.load({
       }
       async function runNow() {
         setBusy('run');
+        setProgress(null);
+        const timer = setInterval(async () => {
+          try { const state = await call('/sync/status'); setProgress(state.progress || null); } catch { /* ignore */ }
+        }, 800);
         try {
           const result = await postJson('/sync/run', { confirm: true });
           setMessage({ ok: true, text: (result && result.message) || '已开始同步。' });
         } catch (error) { setMessage({ ok: false, text: '同步失败：' + error.message }); }
-        finally { setBusy(''); }
+        finally { clearInterval(timer); setBusy(''); setProgress(null); }
       }
 
       return h('div', null,
@@ -536,7 +544,22 @@ window.__ModuleLoader__.load({
             } catch (e) { setMessage({ ok: false, text: '保存失败：' + e.message }); }
           } }, '保存路径映射')) : null,
         message ? h('p', { className: message.ok ? 'wrel-ok' : 'wrel-error', style: { marginTop: 10 } }, message.text) : null,
-        detail ? h(ConflictModal, { detail, onClose: () => setDetail(null) }) : null);
+        detail ? h(ConflictModal, { detail, onClose: () => setDetail(null) }) : null,
+        takeover ? h('div', { className: 'wrel-modal-mask' },
+          h('div', { className: 'wrel-modal', style: { width: 'min(620px,92vw)' } },
+            h('div', { className: 'wrel-modal-head' }, h('b', null, '设置版本较新'), h('span')),
+            h('div', { style: { padding: '14px 16px' } },
+              h('p', null, '远端仓库的设置版本（schema ' + (settingsVersion && settingsVersion.schema) + '）高于本机，设置投影已暂停。'),
+              h('p', { className: 'wrel-muted' }, '可以：清除版本记录并由本机接管（建议先确认另一台机器已停用设置同步），或关闭此提示保持只读。')),
+            h('div', { className: 'wrel-modal-foot' },
+              h('button', {
+                className: 'wrel-btn', type: 'button', 'data-primary': 'true',
+                onClick: async () => {
+                  try { await postJson('/sync/settings/clear', { confirm: true }); setTakeover(false); setSettingsVersion(null); setMessage({ ok: true, text: '已清除版本记录，本机将接管设置投影。' }); }
+                  catch (e) { setMessage({ ok: false, text: '清除失败：' + e.message }); }
+                },
+              }, '清除并接管'),
+              h('button', { className: 'wrel-btn', type: 'button', onClick: () => setTakeover(false) }, '稍后')))) : null);
     }
 
     // 优先使用宿主的原生目录选择器（桌面端由 Electron 弹出 Windows 选择框）；

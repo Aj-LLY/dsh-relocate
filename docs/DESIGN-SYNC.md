@@ -93,3 +93,11 @@
 - 清理保护：`state.protectedBackups` 中的备份不删；
 - 设置投影支持 `settingsPaths` 自定义相对路径（文件或目录），默认仍为 `settings.json` / `profile-settings.json`；
 - 同步结果消息带上本次快照字节数。
+### v0.10.3：冲突策略、进度字节/速度、设置接管
+
+- 项目文件冲突策略可配置：`keep-both`（默认，远端保留 + 本地副本）/ `keep-remote` / `keep-local`（远端另存）；
+- 同步进度：状态写入 `stage / bytes / elapsedMs / speedBps`，页面在同步期间每 800ms 轮询并显示「阶段 · KB · KB/s」；
+- 设置版本接管：检测到远端 `settings-version.schema` 高于本机时弹窗，可「清除并接管」或稍后处理；
+- 附件 >100 MiB 跳过并警告；会话日志 >100 MiB 记警告（仍上传，避免丢会话）；
+- 旧格式会话（`session.jsonl` 纯文本）按第 0 代参与行级比较；
+- 关于「设置 schema 对齐」：实测 DSH 的设置主要存于浏览器 localStorage（LevelDB），文件侧 `desktop/settings.json` 仅含更新开关，因此设置投影保持「可配置白名单」策略，并在文档中注明限制。
