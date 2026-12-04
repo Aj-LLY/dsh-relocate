@@ -1,45 +1,55 @@
 {
-    "name":  "dsh-workspace-relocate",
-    "version":  "0.1.0",
-    "type":  "module",
-    "description":  "Move DSH workspaces and sessions to a new path in another DSH home: copy workspace directories, relocate session directories, rewrite only the header frame, verify with DSH ownership rules, and roll back from a backup.",
-    "keywords":  [
-                     "dsh-plugin",
-                     "workspace",
-                     "migration",
-                     "session-sync",
-                     "session-migrate"
-                 ],
-    "exports":  {
-                    ".":  "./index.js",
-                    "./locale/*.json":  "./locale/*.json",
-                    "./icon":  "./icon.svg"
-                },
-    "files":  [
-                  "index.js",
-                  "lib",
-                  "cordis.patch.yml",
-                  "locale/*.json",
-                  "docs",
-                  "icon.svg",
-                  "README.md"
-              ],
-    "dsh":  {
-                "bundle":  {
-                               "patch":  "./cordis.patch.yml"
-                           }
-            },
-    "engines":  {
-                    "node":  "\u003e=24"
-                },
-    "license":  "MIT",
-    "author":  "dsh-workspace-relocate contributors",
-    "repository":  {
-                       "type":  "git",
-                       "url":  "https://github.com/Aj-LLY/dsh-relocate.git"
-                   },
-    "bugs":  {
-                 "url":  "https://github.com/Aj-LLY/dsh-relocate/issues"
-             },
-    "homepage":  "https://github.com/Aj-LLY/dsh-relocate#readme"
+  "name": "dsh-workspace-relocate",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Move DSH workspaces and sessions to a new path in another DSH home: copy workspace directories, relocate session directories, rewrite only the header frame, verify with DSH ownership rules, and roll back from a backup. Includes a sidebar page, HTTP API and agent tools.",
+  "keywords": [
+    "dsh-plugin",
+    "workspace",
+    "migration",
+    "session-sync",
+    "session-migrate"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "slots",
+        "layout"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "license": "MIT",
+  "author": "dsh-workspace-relocate contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Aj-LLY/dsh-relocate.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Aj-LLY/dsh-relocate/issues"
+  },
+  "homepage": "https://github.com/Aj-LLY/dsh-relocate#readme"
 }

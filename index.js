@@ -1,11 +1,7 @@
 // dsh-workspace-relocate：把 DSH 工作区与会话迁移到另一个 home 的新路径（复制语义）
 //
-// 工具：
-//   workspace_relocate_status    只读：列出探测到的 DSH home、工作区与问题数
-//   workspace_relocate_plan      只读预演：要复制/搬目录/改写哪些会话、有哪些冲突
-//   workspace_relocate_apply     执行：复制目录 → 补齐会话 → 搬会话目录 → 改写 cwd → 改注册表
-//   workspace_relocate_verify    只读：按 DSH 真实规则核对某个 home
-//   workspace_relocate_rollback  回退：按备份把注册表、目录、会话文件还原
+// Agent 工具（6 个）与 Web UI（侧栏「迁移」页）共用同一套引擎，操作只有一份实现。
+//   workspace_relocate_status / _plan / _apply / _verify / _backups / _rollback
 //
 // 设计约束（来自 DSH 源码，务必保留）：
 //   会话归属 = realpath(header.cwd) === workspace.path
@@ -49,22 +45,170 @@ function makeLogger(ctx) {
   };
 }
 
-function normalizeHome(value, fallback) {
+function normalizeHome(value) {
   if (value && String(value).trim()) return String(value).trim();
-  if (fallback) return fallback;
   const resolved = resolveCurrentHome();
   if (resolved.home) return resolved.home;
   throw new Error('需要 home 参数（无法自动判定当前 home；候选：' + (resolved.candidates || []).join(' / ') + '）');
 }
 
+// ---------------- Web UI 的 HTTP 接口 ----------------
+const MAX_BODY_BYTES = 1024 * 1024;
+
+function sendJson(res, code, payload) {
+  if (!res || typeof res.writeHead !== 'function') return;
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(payload));
+}
+
+// 只接受本站页面发起的同源 JSON 请求，其它网页无法驱动迁移。
+function requestRejection(req) {
+  const headers = req?.headers;
+  if (!headers || typeof headers !== 'object') return null;
+  const site = String(headers['sec-fetch-site'] || '').toLowerCase();
+  if (site === 'cross-site') return 'cross-site';
+  const origin = headers.origin;
+  if (origin === 'null') return 'opaque-origin';
+  if (origin) {
+    let parsed;
+    try { parsed = new URL(origin); } catch { return 'invalid-origin'; }
+    const host = String(headers.host || '').toLowerCase();
+    if (/^https?:$/.test(parsed.protocol) && host && parsed.host.toLowerCase() !== host) return 'cross-origin';
+  }
+  if (req.method && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    const length = Number(headers['content-length'] || 0);
+    if (length > MAX_BODY_BYTES) return 'too-large';
+    if (length > 0 && !/^application\/json\s*(?:;|$)/i.test(String(headers['content-type'] || ''))) return 'content-type';
+  }
+  return null;
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) { reject(new Error('请求体过大')); req.destroy?.(); return; }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch (error) { reject(new Error('请求体不是合法 JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function guard(handler) {
+  return async (req, res) => {
+    const reason = requestRejection(req);
+    if (reason) {
+      sendJson(res, reason === 'too-large' ? 413 : reason === 'content-type' ? 415 : 403, {
+        ok: false, error: '请求来源或格式不被接受（' + reason + '），请从 DSH 的迁移页面操作。',
+      });
+      return;
+    }
+    try { await handler(req, res); }
+    catch (error) { sendJson(res, 500, { ok: false, error: (error && error.message) || String(error) }); }
+  };
+}
+
+function registerRelocateRoutes(ctx, log) {
+  const webServer = typeof ctx.get === 'function' ? ctx.get('webServer') : ctx.webServer;
+  if (!webServer || typeof webServer.register !== 'function') {
+    log('warn', 'webServer 不可用：迁移页面不会出现，Agent 工具仍可用');
+    return;
+  }
+  const routes = [
+    {
+      method: 'GET',
+      path: '/workspace-relocate/api/status',
+      handler: guard(async (_req, res) => {
+        const info = discover();
+        let backups = [];
+        try { backups = listBackups(info.currentHome || '').map((b) => ({ id: b.id, from: b.meta && b.meta.from, to: b.meta && b.meta.to, targetRoot: b.meta && b.meta.targetRoot })); }
+        catch { backups = []; }
+        sendJson(res, 200, { ok: true, data: { ...info, backups } });
+      }),
+    },
+    {
+      method: 'POST',
+      path: '/workspace-relocate/api/plan',
+      handler: guard(async (req, res) => {
+        const body = await readBody(req);
+        const plan = planRelocate({ from: body.from, to: body.to, targetRoot: body.targetRoot || DEFAULT_TARGET_ROOT, titles: body.titles });
+        sendJson(res, 200, { ok: true, data: plan });
+      }),
+    },
+    {
+      method: 'POST',
+      path: '/workspace-relocate/api/apply',
+      handler: guard(async (req, res) => {
+        const body = await readBody(req);
+        if (body.confirm !== true) { sendJson(res, 400, { ok: false, error: '需要 confirm: true' }); return; }
+        const result = applyRelocate({ from: body.from, to: body.to, targetRoot: body.targetRoot || DEFAULT_TARGET_ROOT, titles: body.titles, confirm: true });
+        log('info', `UI 迁移完成：workspaces=${result.workspaces.length}, problems=${result.problems}`);
+        sendJson(res, 200, { ok: true, data: result });
+      }),
+    },
+    {
+      method: 'POST',
+      path: '/workspace-relocate/api/verify',
+      handler: guard(async (req, res) => {
+        const body = await readBody(req);
+        sendJson(res, 200, { ok: true, data: verifyHome(normalizeHome(body.home)) });
+      }),
+    },
+    {
+      method: 'GET',
+      path: '/workspace-relocate/api/backups',
+      handler: guard(async (req, res) => {
+        const url = new URL(req.url || '/', 'http://localhost');
+        const home = url.searchParams.get('home') || normalizeHome(undefined);
+        const backups = listBackups(home).map((b) => ({ id: b.id, from: b.meta && b.meta.from, to: b.meta && b.meta.to, targetRoot: b.meta && b.meta.targetRoot, createdAt: b.meta && b.meta.createdAt }));
+        sendJson(res, 200, { ok: true, data: { home, backups } });
+      }),
+    },
+    {
+      method: 'POST',
+      path: '/workspace-relocate/api/rollback',
+      handler: guard(async (req, res) => {
+        const body = await readBody(req);
+        if (body.confirm !== true) { sendJson(res, 400, { ok: false, error: '需要 confirm: true' }); return; }
+        const result = rollbackRelocate({ home: normalizeHome(body.home), backupId: body.backupId, confirm: true });
+        sendJson(res, 200, { ok: true, data: result });
+      }),
+    },
+  ];
+  const disposers = [];
+  for (const route of routes) {
+    try { disposers.push(webServer.register(route)); }
+    catch (error) { log('warn', `注册路由 ${route.path} 失败：${(error && error.message) || error}`); }
+  }
+  if (disposers.length) {
+    ctx.effect(() => () => {
+      for (const dispose of disposers.splice(0)) {
+        try { if (typeof dispose === 'function') dispose(); } catch { /* ignore */ }
+      }
+    });
+    log('info', `已注册 ${disposers.length} 个迁移 API 路由`);
+  }
+}
+
+// ---------------- Agent 工具 ----------------
 export function apply(ctx, config = {}) {
   const log = makeLogger(ctx);
   const tools = typeof ctx.get === 'function' ? ctx.get('tools') : ctx.tools;
+  const targetRoot = (config && config.targetRoot) || DEFAULT_TARGET_ROOT;
+
+  registerRelocateRoutes(ctx, log);
+
   if (!tools || typeof tools.register !== 'function') {
     log('warn', 'tools 服务不可用，插件未注册任何工具');
     return;
   }
-  const targetRoot = (config && config.targetRoot) || DEFAULT_TARGET_ROOT;
 
   const definitions = [
     {
@@ -150,9 +294,25 @@ export function apply(ctx, config = {}) {
       },
     },
     {
+      name: 'workspace_relocate_backups',
+      description: 'List migration backups stored under a DSH home, newest first, with their source and target roots.',
+      parameters: {
+        type: 'object',
+        properties: { home: { type: 'string', description: 'DSH home. Defaults to DSH_HOME.' } },
+        required: [],
+        additionalProperties: false,
+      },
+      output: toolOut,
+      isConcurrencySafe: () => true,
+      async execute(args) {
+        const home = normalizeHome(args.home);
+        return stringify({ home, backups: listBackups(home).map((b) => ({ id: b.id, from: b.meta && b.meta.from, to: b.meta && b.meta.to, targetRoot: b.meta && b.meta.targetRoot })) });
+      },
+    },
+    {
       name: 'workspace_relocate_rollback',
       description:
-        'Restore a target DSH home from a backup written by workspace_relocate_apply: restore the workspace registry, move session directories back, restore backed-up session files, and remove sessions the migration created. Requires confirm: true. Omit backupId to use the newest backup. C:\ workspace copies are left in place.',
+        'Restore a target DSH home from a backup written by workspace_relocate_apply: restore the workspace registry, move session directories back, restore backed-up session files, and remove sessions the migration created. Requires confirm: true. Omit backupId to use the newest backup. C: workspace copies are left in place.',
       parameters: {
         type: 'object',
         properties: {
@@ -174,24 +334,6 @@ export function apply(ctx, config = {}) {
     },
   ];
 
-  // 备份清单也做成只读工具，便于回退前确认
-  definitions.push({
-    name: 'workspace_relocate_backups',
-    description: 'List migration backups stored under a DSH home, newest first, with their source and target roots.',
-    parameters: {
-      type: 'object',
-      properties: { home: { type: 'string', description: 'DSH home. Defaults to DSH_HOME.' } },
-      required: [],
-      additionalProperties: false,
-    },
-    output: toolOut,
-    isConcurrencySafe: () => true,
-    async execute(args) {
-      const home = normalizeHome(args.home);
-      return stringify({ home, backups: listBackups(home).map((b) => ({ id: b.id, from: b.meta && b.meta.from, to: b.meta && b.meta.to, targetRoot: b.meta && b.meta.targetRoot })) });
-    },
-  });
-
   let registered = 0;
   for (const definition of definitions) {
     try {
@@ -203,7 +345,7 @@ export function apply(ctx, config = {}) {
         };
       });
     } catch (error) {
-      log('warn', `注册工具 ${definition.name} 失败：${error && error.message ? error.message : String(error)}`);
+      log('warn', `注册工具 ${definition.name} 失败：${(error && error.message) || error}`);
     }
   }
   log('info', `已注册 ${registered} 个迁移工具；默认 targetRoot=${targetRoot}`);

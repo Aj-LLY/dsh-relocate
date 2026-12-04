@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Workspace relocation",
-    "description": "Copy DSH workspaces and sessions into a new path in another DSH home: copy workspace files, relocate session directories, rewrite only the header frame of the compressed session log, verify against DSH ownership rules, and roll back from a backup.",
+    "description": "Copy DSH workspaces and sessions into a new path in another DSH home with a guided sidebar page: pick the directories, preview, run and verify; relocates session directories, rewrites only the header frame, and supports rollback.",
     "detail": "docs/DETAIL.md"
   }
 }

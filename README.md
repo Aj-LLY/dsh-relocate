@@ -42,3 +42,12 @@ DSH 判定会话归属用的是 `realpath(header.cwd) === workspace.path`，且�
 
 - **Do not install the same plugin from `github:` while a local-directory install is still linked.** pnpm may follow the `node_modules` junction and clean files inside the linked source directory (this removed a `.git` directory once). Run `plugin_manager remove_bundle`, confirm the directory under `node_modules` is gone, then install from GitHub.
 - Installed from a local directory? Host plugin code is not hot-reloaded across package generations: restart DSH after replacing the package.
+## 界面（v0.2.0）
+
+侧栏出现「迁移」入口，打开后是三步引导页面：
+
+1. **选择目录**：源 home、目标 home、目标根目录（带检测到的候选下拉），点「预演下一步」。
+2. **预演确认**：逐工作区勾选、查看源/目标路径与会话数、冲突提示；勾选「已关闭其它客户端」与确认项后「开始迁移」。
+3. **执行与校验**：显示复制/搬目录/改写/冲突/失败计数，按钮「重新校验」按 DSH 规则复核归属；下方列出可回退备份，一键回退。
+
+设置页也有「迁移」分节入口。页面通过同源 `/workspace-relocate/api/*` 路由调用宿主，与 Agent 工具共用同一套实现。
