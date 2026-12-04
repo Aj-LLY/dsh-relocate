@@ -147,3 +147,30 @@ vendor/chatsync/     dsh-chatsync（原样）
 - 上游宿主端通过 `ctx.inject(<其 inject 列表>)` 在同一个宿主上下文里 `apply`；
 - 若检测到用户另外独立安装了某个上游，内置副本自动让位，避免重复挂载与路由冲突；
 - 上游浏览器端在构建时提取 `factory` 函数体，合并进同一个模块并在 `apply` 里依次挂载。
+### 统一入口与代码结构（v0.5.0）
+
+**一个入口**：侧栏只有「工作区迁移」一项。三个能力都在同一个页面的标签里：
+
+| 标签 | 内容 |
+| --- | --- |
+| 本地迁移 | 本插件自带的同机换路径流程 |
+| 跨机搬家 | 直接渲染合入的 `dsh-workspace-migrate` 面板（导入/导出） |
+| 持续同步 | 直接渲染合入的 `dsh-chatsync` 同步面板；仓库配置仍在 设置 → 同步 |
+
+合入的上游 UI 在构建层被拦截：`sidebar.panellist` / `main` 的注册不落到宿主，组件收进 `window.__WREL_VENDOR_VIEWS__` 由本页面渲染；只有启动提示 overlay 与同步配置设置分节继续交给宿主。
+
+**代码结构**：
+
+```
+index.js                 入口：组装（挂载上游、注册路由、注册工具）
+lib/engine.js            本地迁移引擎
+lib/host/util.js         日志 / 序列化 / home 归一化
+lib/host/guard.js        HTTP 守卫与 JSON 辅助
+lib/host/routes.js       HTTP 接口
+lib/host/tools.js        6 个 Agent 工具
+lib/host/vendors.js      合入上游宿主端
+lib/host/update.js       版本检查与一键更新
+lib/host/capabilities.js 能力探测与安装
+client.src.js            浏览器端 UI 源码
+scripts/build-client.mjs 把 UI 与上游浏览器端合成 client.js
+```

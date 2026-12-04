@@ -115,6 +115,7 @@ window.__ModuleLoader__.load({
 .wrel-cap{display:flex;flex-direction:column;gap:10px}
 .wrel-cap-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .wrel-cap-head b{font-size:15px}
+.wrel-vendor{margin-top:14px;border-top:1px dashed var(--dsw-alias-border-1,#e3e7ec);padding-top:12px}
 .wrel-cap-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .wrel-picker{border:1px solid var(--dsw-alias-border-1,#d3d9e2);border-radius:10px;padding:10px 12px;margin:8px 0 4px;background:var(--dsw-alias-bg-2,#fafbfc)}
 .wrel-picker-list{max-height:220px;overflow-y:auto;margin-top:8px;display:flex;flex-direction:column;gap:2px}
@@ -215,6 +216,20 @@ window.__ModuleLoader__.load({
       }, item.label)));
     }
 
+    // 合入面板的统一入口：上游组件被构建层拦截后收在 window.__WREL_VENDOR_VIEWS__，
+    // 这里按能力 id 取出来直接渲染在本页面标签内。
+    function vendorView(cap) {
+      const views = (typeof window !== 'undefined' && window.__WREL_VENDOR_VIEWS__) || null;
+      if (!views) return h('p', { className: 'wrel-muted' }, '合入面板尚未加载。');
+      const bucket = views[cap.id === 'workspace-migrate' ? 'migrate' : 'chatsync'];
+      const key = cap.id === 'workspace-migrate' ? 'migration' : 'dsh-sync-panel';
+      const entry = bucket && bucket[key];
+      if (!entry || !entry.component) {
+        return h('p', { className: 'wrel-muted' }, '未取到合入面板（可能被独立安装的上游接管）。');
+      }
+      return h(entry.component);
+    }
+
     function CapabilityCard(props) {
       const cap = props.cap;
       if (!cap) {
@@ -235,7 +250,8 @@ window.__ModuleLoader__.load({
             cap.installed
               ? h('span', { className: 'wrel-muted' }, '另外检测到独立安装的 ' + cap.package + ' v' + cap.version + '，为避免重复，内置副本已让位。')
               : null,
-            h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', onClick: () => props.onOpen(cap) }, cap.panelKey ? '打开页面' : '打开设置')),
+            h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', onClick: () => props.onOpen(cap) }, cap.panelKey ? '打开独立页面' : '打开设置页')),
+          h('div', { className: 'wrel-vendor' }, vendorView(cap)),
           props.message ? h('p', { className: 'wrel-muted', style: { margin: 0 } }, props.message) : null));
     }
 

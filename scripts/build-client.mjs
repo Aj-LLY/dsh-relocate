@@ -88,6 +88,36 @@ ${chatsync}
       });
     }
 
+    // 统一入口：上游的侧栏与主面板注册被拦截，组件收进这里，由本插件页面渲染；
+    // 只有非侵入式槽位（启动提示 overlay、同步配置设置分节）继续交给宿主。
+    const views = { migrate: {}, chatsync: {} };
+    window.__WREL_VENDOR_VIEWS__ = views;
+
+    function makeCaptureCtx(realCtx, store) {
+      const forward = (options) => options.name === 'shell.overlay'
+        || (options.name === 'settings.section' && options.id === 'dsh-sync-manage');
+      const slots = {
+        inject(name, register) {
+          if (name === 'shell.overlay') return realCtx.slots.inject(name, register);
+          try { return register(); } catch (error) { if (typeof console !== 'undefined') console.error('[dsh-workspace-relocate] 上游槽位注册失败', name, error); }
+          return undefined;
+        },
+        register(options, component) {
+          if (forward(options)) return realCtx.slots.register(options, component);
+          const key = options.id || options.key || options.name;
+          store[key] = { options, component };
+          return () => { delete store[key]; };
+        },
+      };
+      return new Proxy(realCtx, {
+        get(target, prop) {
+          if (prop === 'slots') return slots;
+          const value = Reflect.get(target, prop);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    }
+
     return {
       name: 'dsh-workspace-relocate',
       inject: ['slots'],
@@ -96,7 +126,7 @@ ${chatsync}
         for (const entry of vendors) {
           try {
             const mod = entry.load(require);
-            if (mod && typeof mod.apply === 'function') mod.apply(vendorCtx(ctx));
+            if (mod && typeof mod.apply === 'function') mod.apply(makeCaptureCtx(vendorCtx(ctx), views[entry.id === 'dsh-workspace-migrate' ? 'migrate' : 'chatsync']));
           } catch (error) {
             // 上游 UI 失败不应拖垮本插件
             if (typeof console !== 'undefined') console.error('[dsh-workspace-relocate] 合入的 ' + entry.id + ' 未能挂载', error);
