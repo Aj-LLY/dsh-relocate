@@ -26,8 +26,18 @@ window.__ModuleLoader__.load({
     let nav = null;
     let clientCtx = null;
 
-    async function call(path, options) {
-      const response = await fetch(API + path, options);
+    async function call(path, options, timeoutMs = 8000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let response;
+      try {
+        response = await fetch(API + path, { ...(options || {}), signal: controller.signal });
+      } catch (error) {
+        const reason = error && error.name === 'AbortError' ? ('请求超时：' + path) : ((error && error.message) || '网络错误');
+        throw new Error(reason);
+      } finally {
+        clearTimeout(timer);
+      }
       let payload = null;
       try { payload = await response.json(); } catch { payload = null; }
       if (!response.ok || !payload || payload.ok === false) {
@@ -37,7 +47,7 @@ window.__ModuleLoader__.load({
     }
     const getStatus = () => call('/status');
     const checkUpdate = () => call('/update-check');
-    const postJson = (path, body) => call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const postJson = (path, body) => call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 600000);
     const planRelocate = (body) => postJson('/plan', body);
     const applyRelocate = (body) => postJson('/apply', body);
     const verifyHome = (home) => postJson('/verify', { home });
@@ -92,7 +102,15 @@ window.__ModuleLoader__.load({
 .wrel-head h1{font-size:22px;margin:0 0 6px;font-weight:600}
 .wrel-head p{margin:0;color:var(--dsw-alias-text-2,#5c6670);font-size:13px}
 .wrel-steps{display:flex;gap:10px;margin:22px 0 18px}
-.wrel-step{flex:1;display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;border:1px solid var(--dsw-alias-border-1,#e3e7ec);background:var(--dsw-alias-bg-2,#f6f8fa);color:var(--dsw-alias-text-2,#5c6670);font-size:13px}
+.wrel-step-active{color:var(--dsw-alias-brand-primary,#2f56d8);font-weight:600}
+.wrel-step-done{color:var(--dsw-alias-text-2,#5c6670)}
+.wrel-progress{height:6px;border-radius:999px;background:var(--dsw-alias-bg-3,#eef1f6);overflow:hidden;margin:8px 0 10px}
+.wrel-progress-bar{height:100%;width:35%;border-radius:999px;background:var(--dsw-alias-brand-primary,#2f56d8);animation:wrel-progress-loop 1.4s ease-in-out infinite}
+@keyframes wrel-progress-loop{0%{transform:translateX(-100%)}100%{transform:translateX(320%)}}.wrel-step-active{color:var(--dsw-alias-brand-primary,#2f56d8);font-weight:600}
+.wrel-step-done{color:var(--dsw-alias-text-2,#5c6670)}
+.wrel-progress{height:6px;border-radius:999px;background:var(--dsw-alias-bg-3,#eef1f6);overflow:hidden;margin:8px 0 10px}
+.wrel-progress-bar{height:100%;width:35%;border-radius:999px;background:var(--dsw-alias-brand-primary,#2f56d8);animation:wrel-progress-loop 1.4s ease-in-out infinite}
+@keyframes wrel-progress-loop{0%{transform:translateX(-100%)}100%{transform:translateX(320%)}}.wrel-step{flex:1;display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;border:1px solid var(--dsw-alias-border-1,#e3e7ec);background:var(--dsw-alias-bg-2,#f6f8fa);color:var(--dsw-alias-text-2,#5c6670);font-size:13px}
 .wrel-step[data-active="true"]{background:#4d6bfe;border-color:#4d6bfe;color:#fff;font-weight:600}
 .wrel-step[data-done="true"]{border-color:#8bb2ff;color:#2f56d8}
 .wrel-card{border:1px solid var(--dsw-alias-border-1,#e3e7ec);border-radius:12px;padding:20px 22px;margin-bottom:16px;background:var(--dsw-alias-bg-1,#fff)}
@@ -322,6 +340,41 @@ window.__ModuleLoader__.load({
             h('span', { className: 'wrel-muted' }, '行号对应原始日志行；黄色为差异行。关闭后可用「还原」或「另建会话」处理。'),
             h('button', { className: 'wrel-btn', type: 'button', onClick: props.onClose }, '关闭'))));
     }
+    const SYNC_STAGES = ['校验仓库', '建立工作树', '拉取远端', '应用远端', '生成本机快照', '提交并推送'];
+    function SyncProgress(props) {
+      const progress = props.progress;
+      const lastRun = props.lastRun;
+      const stage = progress && progress.stage;
+      const currentIndex = stage ? SYNC_STAGES.indexOf(stage) : -1;
+      const bytes = (progress && progress.bytes) || 0;
+      const speed = (progress && progress.speedBps) || 0;
+      const elapsed = (progress && progress.elapsedMs) || 0;
+      return h('div', { className: 'wrel-card', style: { padding: '10px 12px', marginBottom: 12 } },
+        h('div', { className: 'wrel-section-title', style: { marginTop: 0 } }, '同步进度'),
+        h('div', { className: 'wrel-steps', style: { marginBottom: 8 } },
+          SYNC_STAGES.map((name, index) => h('span', {
+            key: name,
+            className: 'wrel-step' + (index === currentIndex ? ' wrel-step-active' : '') + (currentIndex > index ? ' wrel-step-done' : ''),
+          }, name))),
+        progress ? h('div', { className: 'wrel-progress' }, h('div', { className: 'wrel-progress-bar' })) : null,
+        h('div', { className: 'wrel-row' },
+          h('span', { className: 'wrel-muted' }, progress ? ('进行中 · ' + (stage || '准备')) : '空闲（点「立即同步」开始）'),
+          h('span', { className: 'wrel-mono' }, Math.round(bytes / 1024) + ' KB'),
+          speed ? h('span', { className: 'wrel-mono' }, Math.round(speed / 1024) + ' KB/s') : null,
+          elapsed ? h('span', { className: 'wrel-mono' }, (elapsed / 1000).toFixed(1) + ' s') : null),
+        lastRun
+          ? h('div', { className: 'wrel-status-foot' },
+            h('span', { className: 'wrel-muted' },
+              '上次同步 ' + new Date(lastRun.at).toLocaleString()
+              + (lastRun.durationMs ? ' · 用时 ' + (lastRun.durationMs / 1000).toFixed(1) + ' s' : '')),
+            h('span', { className: 'wrel-muted' },
+              '拉取 ' + ((lastRun.pulled && lastRun.pulled.sessions) || 0) + ' 个文件'
+              + ' · 冲突 ' + ((lastRun.pulled && lastRun.pulled.conflicts) || 0)
+              + ' · ' + (lastRun.pushed ? '已推送' : '无变更')
+              + (lastRun.snapshot && lastRun.snapshot.bytes ? ' · 快照 ' + Math.round(lastRun.snapshot.bytes / 1024) + ' KB' : '')))
+          : h('div', { className: 'wrel-status-foot' }, h('span', { className: 'wrel-muted' }, '尚未同步过。')));
+    }
+
     function SyncConfig() {
       const [form, setForm] = useState(null);
       const [startup, setStartup] = useState(null);
@@ -340,7 +393,34 @@ window.__ModuleLoader__.load({
       const [onboarding, setOnboarding] = useState(null);
       const [status, setStatus] = useState(null);
 
+      const [loadError, setLoadError] = useState(null);
+
+      // 次要信息并行加载，不阻塞首屏
+      const loadSecondary = useCallback(async () => {
+        const [conflictData, backupData, onboardData, versionData, inventory] = await Promise.all([
+          call('/sync/conflicts').catch(() => ({ conflicts: [] })),
+          call('/sync/backups').catch(() => ({ backups: [] })),
+          call('/sync/onboarding').catch(() => null),
+          call('/sync/settings/version').catch(() => ({ version: null })),
+          call('/export/inventory').catch(() => null),
+        ]);
+        setConflicts(conflictData.conflicts || []);
+        setBackups(backupData.backups || []);
+        setOnboarding(onboardData);
+        setSettingsVersion(versionData.version || null);
+        if (versionData.version && Number(versionData.version.schema) > 1) setTakeover(true);
+        if (inventory && inventory.workspaces) {
+          setWorkspaces(inventory.workspaces);
+          setPaths((current) => {
+            const next = { ...current };
+            for (const workspace of inventory.workspaces) if (!next[workspace.id]) next[workspace.id] = '';
+            return next;
+          });
+        }
+      }, []);
+
       const load = useCallback(async () => {
+        setLoadError(null);
         try {
           const data = await call('/sync/status');
           setForm({
@@ -359,31 +439,21 @@ window.__ModuleLoader__.load({
           });
           setStartup(data.startup || null);
           setMessage(null);
-          const conflictData = await call('/sync/conflicts').catch(() => ({ conflicts: [] }));
-          setConflicts(conflictData.conflicts || []);
-          const backupData = await call('/sync/backups').catch(() => ({ backups: [] }));
-          setBackups(backupData.backups || []);
-          const onboardData = await call('/sync/onboarding').catch(() => null);
-          setOnboarding(onboardData);
-          const versionData = await call('/sync/settings/version').catch(() => ({ version: null }));
-          setSettingsVersion(versionData.version || null);
-          const inventory = await call('/export/inventory').catch(() => null);
-          if (inventory && inventory.workspaces) {
-            setWorkspaces(inventory.workspaces);
-            setPaths((current) => {
-              const next = { ...current };
-              for (const workspace of inventory.workspaces) if (!next[workspace.id]) next[workspace.id] = '';
-              return next;
-            });
-          }
+          setStatus(data);
+          loadSecondary();
         } catch (error) {
-          setMessage({ ok: false, text: '读取同步配置失败：' + error.message });
+          setLoadError(error.message);
         }
-      }, []);
+      }, [loadSecondary]);
 
       useEffect(() => { load(); }, []);
 
-      if (!form) return h('p', { className: 'wrel-muted' }, message ? message.text : '正在读取同步配置…');
+      if (!form) {
+        return h('div', null,
+          h('p', { className: loadError ? 'wrel-error' : 'wrel-muted' },
+            loadError ? ('读取同步配置失败：' + loadError) : '正在读取同步配置…'),
+          loadError ? h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => load() }, '重试') : null);
+      }
       const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
       async function save() {
@@ -460,6 +530,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'wrel-muted' }, lastLabel),
             receiptsLabel ? h('span', { className: 'wrel-muted' }, receiptsLabel) : null)),
 
+        h(SyncProgress, { progress, lastRun: status && status.lastRun }),
         h('div', { className: 'wrel-field' },
           h('label', null, '连接方式'),
           h('select', {
@@ -831,14 +902,20 @@ window.__ModuleLoader__.load({
       const [updateBusy, setUpdateBusy] = useState('');
       const alive = useRef(true);
 
-      useEffect(() => {
-        alive.current = true;
-        call('/export/inventory').then((data) => {
+      const loadInventory = useCallback(async () => {
+        setError(null);
+        try {
+          const data = await call('/export/inventory');
           setInv(data);
           setSelected((data.workspaces || []).map((workspace) => workspace.id));
-        }).catch((e) => setError(e.message));
-        return () => { alive.current = false; };
+        } catch (e) { setError(e.message); }
       }, []);
+
+      useEffect(() => {
+        alive.current = true;
+        loadInventory();
+        return () => { alive.current = false; };
+      }, [loadInventory]);
 
       const workspaces = (inv && inv.workspaces) || [];
       const totalBytes = workspaces.filter((workspace) => selected.includes(workspace.id))
@@ -884,7 +961,8 @@ window.__ModuleLoader__.load({
 
       if (!inv) {
         return h('div', null,
-          h('p', { className: 'wrel-muted' }, error ? ('读取工作区失败：' + error) : '正在读取工作区…'));
+          h('p', { className: error ? 'wrel-error' : 'wrel-muted' }, error ? ('读取工作区失败：' + error) : '正在读取工作区…'),
+          error ? h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: loadInventory }, '重试') : null);
       }
 
       const result = task && task.state === 'done' ? task.result : null;
@@ -1642,13 +1720,11 @@ window.__ModuleLoader__.load({
           h(Tabs, { tab, onChange: setTab }),
           errorBox,
           tab === 'local' ? h('div', null,
-            h('p', { className: 'wrel-hint' }, '若已启用 ChatSync 持续同步，请先在「持续同步」页暂停自动同步，避免迁移与同步同时改写注册表。'),
+            h('p', { className: 'wrel-hint' }, '若已启用「持续同步」，请先在「持续同步」页暂停自动同步，避免迁移与同步同时改写注册表。'),
             stepBar,
             step === 1 ? stepOne : null,
             step === 2 ? stepTwo : null,
             step === 3 ? stepThree : null) : null,
-          h('p', { className: 'wrel-muted', style: { marginTop: 18 } },
-            '本插件合入了两个上游插件的代码（均为 MIT）：dsh-workspace-migrate（作者 lij0000-arch）与 dsh-chatsync（作者 dpskk2）。鸣谢与链接见 README。'),
           tab === 'sync' ? h('div', { className: 'wrel-card' },
             h('h2', null, '跨机持续同步'),
             h('p', { className: 'wrel-hint' }, '会话、附件、设置与项目文件通过你自己的私有 Git 仓库在两台电脑之间双向同步；配置保存在本机，不需要打开其它页面。'),
@@ -1657,26 +1733,23 @@ window.__ModuleLoader__.load({
     }
 
     function SettingsSection(props) {
-      const [state, setState] = useState(null);
       const [updateInfo, setUpdateInfo] = useState(readUpdateCache);
       useEffect(() => {
-        getStatus().then(setState).catch(() => setState(null));
-        checkUpdate().then(setUpdateInfo).catch(() => setUpdateInfo(null));
+        checkUpdate().then(setUpdateInfo).catch((e) => setUpdateInfo({ installed: '?', hasUpdate: false, error: e.message }));
       }, []);
       const needUpdate = updateInfo && updateInfo.hasUpdate;
+      const versionText = !updateInfo
+        ? '正在读取版本状态…'
+        : (updateInfo.error
+          ? ('版本检测失败：' + updateInfo.error)
+          : (needUpdate
+            ? ('发现新版本 v' + updateInfo.latest + '（当前 v' + updateInfo.installed + '），更新后需重启 DSH。')
+            : ('当前版本 v' + updateInfo.installed + '，已是最新。')));
       return h('div', { className: 'wrel-wrap', style: { padding: 0, maxWidth: 'none' } },
         h('style', null, CSS),
         h('div', { className: 'wrel-card', style: { marginBottom: 0 } },
           h('h2', null, '工作区迁移'),
-          h('p', { className: 'wrel-hint' },
-            state ? ('检测到 ' + state.homes.filter((home) => home.hasStore).length + ' 个数据目录，当前 home：' + (state.currentHome || '未知') + '。')
-              : '正在读取 DSH 数据目录…'),
-          h('p', { className: 'wrel-hint' },
-            updateInfo
-              ? (needUpdate
-                ? ('发现新版本 v' + updateInfo.latest + '（当前 v' + updateInfo.installed + '），更新后需重启 DSH。')
-                : ('当前版本 v' + updateInfo.installed + '，已是最新。'))
-              : '正在读取版本状态…'),
+          h('p', { className: updateInfo && updateInfo.error ? 'wrel-error' : 'wrel-hint' }, versionText),
           h('div', { className: 'wrel-row' },
             h('button', {
               className: 'wrel-btn', type: 'button', 'data-primary': 'true',
@@ -1689,9 +1762,7 @@ window.__ModuleLoader__.load({
             needUpdate ? h('button', {
               className: 'wrel-btn', type: 'button',
               onClick: () => { try { navigator.clipboard.writeText(updateInfo.updateCommand); } catch { /* ignore */ } },
-            }, '复制更新命令') : null,
-            state && state.backups && state.backups.length
-              ? h('span', { className: 'wrel-badge' }, '有 ' + state.backups.length + ' 个可回退备份') : null)));
+            }, '复制更新命令') : null)));
     }
 
     function NavIcon(props) {
