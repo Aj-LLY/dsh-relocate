@@ -55,6 +55,7 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .wrel-wrap{max-width:940px;margin:0 auto;padding:28px 24px 56px;color:var(--dsw-alias-text-1,#1f2329);font-size:14px;line-height:1.6}
+.wrel-page{width:100%;height:100%;max-height:100%;overflow-y:auto;overflow-x:hidden;box-sizing:border-box;scrollbar-gutter:stable}
 .wrel-head h1{font-size:22px;margin:0 0 6px;font-weight:600}
 .wrel-head p{margin:0;color:var(--dsw-alias-text-2,#5c6670);font-size:13px}
 .wrel-steps{display:flex;gap:10px;margin:22px 0 18px}
@@ -497,8 +498,9 @@ window.__ModuleLoader__.load({
               onClick: () => runRollback(backup.id),
             }, busy === 'rollback' ? '回退中…' : '回退'))))) : null);
 
-      return h('div', { className: 'wrel-wrap' },
+      return h('div', { className: 'wrel-page' },
         h('style', null, CSS),
+        h('div', { className: 'wrel-wrap' },
         h('div', { className: 'wrel-head' },
           h('h1', null, '工作区迁移'),
           h('p', null, '把工作区与会话复制到另一个 DSH 数据目录的新路径。源目录只读；目标写入前会备份，可回退。')),
@@ -507,7 +509,7 @@ window.__ModuleLoader__.load({
         errorBox,
         step === 1 ? stepOne : null,
         step === 2 ? stepTwo : null,
-        step === 3 ? stepThree : null);
+        step === 3 ? stepThree : null));
     }
 
     function SettingsSection(props) {
@@ -558,7 +560,7 @@ window.__ModuleLoader__.load({
         });
       }
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-        { name: 'sidebar.panellist', id: 'workspace-relocate', order: 470, label: '迁移' },
+        { name: 'sidebar.panellist', id: 'workspace-relocate', order: 470, label: '工作区迁移' },
         NavIcon,
       ));
       ctx.slots.inject('main', () => ctx.slots.register(
@@ -566,7 +568,7 @@ window.__ModuleLoader__.load({
         Page,
       ));
       ctx.slots.inject('settings.section', () => ctx.slots.register(
-        { name: 'settings.section', id: 'workspace-relocate-settings', order: 240, title: '迁移' },
+        { name: 'settings.section', id: 'workspace-relocate-settings', order: 240, title: '工作区迁移' },
         SettingsSection,
       ));
     }
