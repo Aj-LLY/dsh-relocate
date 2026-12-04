@@ -447,6 +447,18 @@ window.__ModuleLoader__.load({
           h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy, onClick: save }, busy === 'save' ? '保存中…' : '保存配置'),
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: runNow }, busy === 'run' ? '同步中…' : '立即同步'),
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: load }, '重新读取')),
+        h('div', { className: 'wrel-field' },
+          h('label', null, '项目文件冲突处理'),
+          h('select', {
+            className: 'wrel-select', value: form.projectConflictStrategy,
+            onChange: (event) => set('projectConflictStrategy', event.target.value),
+          },
+            h('option', { value: 'keep-both' }, '保留双方（远端保留，本地副本存 .conflicts）'),
+            h('option', { value: 'keep-remote' }, '保留远端'),
+            h('option', { value: 'keep-local' }, '保留本地（远端另存）'))),
+        progress ? h('p', { className: 'wrel-muted' },
+          '同步中：' + (progress.stage || '') + ' · ' + Math.round((progress.bytes || 0) / 1024) + ' KB'
+          + (progress.speedBps ? (' · ' + Math.round(progress.speedBps / 1024) + ' KB/s') : '')) : null,
         h('div', { className: 'wrel-row', style: { marginTop: 10 } },
           h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: async () => {
             try { setPreview(await call('/sync/preview')); } catch (e) { setMessage({ ok: false, text: '预览失败：' + e.message }); }
