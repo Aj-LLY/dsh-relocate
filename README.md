@@ -266,3 +266,4 @@ migrate 引擎用宿主的 `connection` 服务做身份校验；合并挂载时�
 - 代理：配置新增 `proxy`，留空或 `auto` 时自动读取 Windows 系统代理，网络操作（fetch/push/私有校验/gh）统一使用；
 - 新契约：`GET /sync/onboarding`、`POST /sync/github/connect {confirm}`。
 - 本机实测：gh 2.106.1 已安装但未登录，`/sync/onboarding` 返回 `authed:false` 与登录错误原文，`connect` 返回可操作的提示而不是静默失败。
+
