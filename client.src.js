@@ -24,6 +24,7 @@ window.__ModuleLoader__.load({
       try { window.localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({ at: Date.now(), info })); } catch { /* ignore */ }
     }
     let nav = null;
+    let clientCtx = null;
 
     async function call(path, options) {
       const response = await fetch(API + path, options);
@@ -355,6 +356,26 @@ window.__ModuleLoader__.load({
         message ? h('p', { className: message.ok ? 'wrel-ok' : 'wrel-error', style: { marginTop: 10 } }, message.text) : null);
     }
 
+    // 优先使用宿主的原生目录选择器（桌面端由 Electron 弹出 Windows 选择框）；
+    // 不可用时回退到本插件内置的模态选择器。
+    async function nativePickDirectory() {
+      try {
+        const picker = typeof globalThis !== 'undefined' ? globalThis.__DSH_DIRECTORY_PICKER__ : null;
+        if (picker && typeof picker.pick === 'function') {
+          const picked = await picker.pick();
+          if (picked) return String(picked);
+        }
+      } catch { /* 继续尝试服务方式 */ }
+      try {
+        const service = clientCtx && typeof clientCtx.get === 'function' ? clientCtx.get('uiWorkspace') : null;
+        if (service && typeof service.pickDirectory === 'function') {
+          const picked = await service.pickDirectory();
+          if (picked) return String(picked);
+        }
+      } catch { /* 回退内置选择器 */ }
+      return null;
+    }
+
     // 通用目录选择：输入框 + 「浏览…」打开「另存为」式的模态选择器。
     function DirPicker(props) {
       const [open, setOpen] = useState(false);
@@ -367,7 +388,14 @@ window.__ModuleLoader__.load({
             style: { flex: '1 1 320px' },
             onChange: (event) => props.onChange(event.target.value),
           }),
-          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => setOpen(true) }, '浏览…')),
+          h('button', {
+            className: 'wrel-btn', type: 'button', 'data-small': 'true',
+            onClick: async () => {
+              const picked = await nativePickDirectory();
+              if (picked) props.onChange(picked);
+              else setOpen(true);
+            },
+          }, '浏览…')),
         open ? h(DirModal, {
           value: props.value || '',
           onPick: (path) => { props.onChange(path); setOpen(false); },
@@ -1491,6 +1519,7 @@ window.__ModuleLoader__.load({
     }
 
     function apply(ctx) {
+      clientCtx = ctx;
       if (typeof ctx.inject === 'function') {
         ctx.inject(['layout'], (guarded) => {
           nav = guarded.layout;
