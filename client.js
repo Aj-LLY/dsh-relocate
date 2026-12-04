@@ -341,6 +341,7 @@ window.__ModuleLoader__.load({
       const [progress, setProgress] = useState(null);
       const [takeover, setTakeover] = useState(false);
       const [onboarding, setOnboarding] = useState(null);
+      const [status, setStatus] = useState(null);
 
       const load = useCallback(async () => {
         try {
@@ -348,7 +349,7 @@ window.__ModuleLoader__.load({
           setForm({
             remote: data.remote || '',
             branch: data.branch || 'main',
-            enabled: data.enabled !== false,
+            enabled: data.enabled === true,
             intervalSeconds: data.intervalSeconds || 300,
             workspaceSync: data.workspaceSync !== false,
             autoPullOnStart: data.autoPullOnStart !== false,
@@ -423,12 +424,35 @@ window.__ModuleLoader__.load({
         finally { clearInterval(timer); setBusy(''); setProgress(null); }
       }
 
+      const lastRun = status && status.lastRun;
+      const ghInfo = status && status.gh;
+      const modeLabel = form.enabled ? '自动' : '手动';
+      const ghLabel = !ghInfo ? '检测中…' : (!ghInfo.installed ? '未安装' : (ghInfo.authed ? ('已登录 ' + (ghInfo.user || '')) : '未登录'));
+      const lastLabel = lastRun
+        ? ('上次同步 ' + new Date(lastRun.at).toLocaleString()
+          + ' · 拉取 ' + ((lastRun.pulled && lastRun.pulled.sessions) || 0) + ' 个文件'
+          + ' · 冲突 ' + ((lastRun.pulled && lastRun.pulled.conflicts) || 0)
+          + ' · ' + (lastRun.pushed ? '已推送' : '无变更'))
+        : (form.remote ? '尚未同步过：点「立即同步」执行第一次同步。' : '尚未配置仓库：可填自定义地址，或切到「GitHub 默认私有仓库」。');
+      const receiptsLabel = (status && status.receipts && status.receipts.length)
+        ? ('其他设备：' + status.receipts.slice(0, 3).map((receipt) =>
+          String(receipt.deviceId).slice(0, 6) + (receipt.expired ? '（已过期）' : ' · ' + (receipt.at ? new Date(receipt.at).toLocaleString() : ''))).join('；'))
+        : null;
       return h('div', null,
-        h('div', { className: 'wrel-summary' },
-          h('span', null, '模式 ', h('b', null, form.enabled ? '自动' : '手动')),
-          h('span', null, '远端 ', h('span', { className: 'wrel-mono' }, form.remote || '（未配置）')),
-          startup ? h('span', null, '启动同步 ', h('b', null, startup.phase || '未知')) : null),
-        h('div', { className: 'wrel-field' },
+        h('div', { className: 'wrel-card', style: { padding: '10px 12px', marginBottom: 12 } },
+          h('div', { className: 'wrel-summary' },
+            h('span', null, '模式 ', h('b', null, modeLabel)),
+            h('span', null, '远端 ', form.remote
+              ? h('span', { className: 'wrel-mono' }, form.remote)
+              : h('span', { className: 'wrel-badge', 'data-tone': 'warn' }, '未配置')),
+            h('span', null, '分支 ', h('span', { className: 'wrel-mono' }, form.branch || 'main')),
+            h('span', null, 'GitHub CLI ', h('span', { className: 'wrel-muted' }, ghLabel)),
+            h('span', null, '冲突原件 ', h('b', null, String((status && status.conflicts) || 0))),
+            status && status.deviceId
+              ? h('span', null, '设备 ', h('span', { className: 'wrel-mono' }, String(status.deviceId).slice(0, 8)))
+              : null),
+          h('div', { className: 'wrel-muted', style: { marginTop: 4 } }, lastLabel),
+          receiptsLabel ? h('div', { className: 'wrel-muted', style: { marginTop: 4 } }, receiptsLabel) : null),h('div', { className: 'wrel-field' },
           h('label', null, '连接方式'),
           h('select', {
             className: 'wrel-select', value: form.remoteMode,
