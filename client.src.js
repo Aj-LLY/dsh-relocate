@@ -273,20 +273,18 @@ window.__ModuleLoader__.load({
 
       const load = useCallback(async () => {
         try {
-          const data = await syncGet('/config');
-          const cfg = data.config || {};
+          const data = await call('/sync/status');
           setForm({
-            remote: cfg.remote || '',
-            branch: cfg.branch || 'main',
-            enabled: cfg.enabled !== false,
-            intervalSeconds: cfg.intervalSeconds || 300,
-            workspaceSync: cfg.workspaceSync !== false,
-            autoPullOnStart: cfg.autoPullOnStart !== false,
-            autoPushOnExit: cfg.autoPushOnExit !== false,
+            remote: data.remote || '',
+            branch: data.branch || 'main',
+            enabled: data.enabled !== false,
+            intervalSeconds: data.intervalSeconds || 300,
+            workspaceSync: data.workspaceSync !== false,
+            autoPullOnStart: data.autoPullOnStart !== false,
+            autoPushOnExit: data.autoPushOnExit !== false,
           });
+          setStartup(data.startup || null);
           setMessage(null);
-          const startupData = await syncGet('/startup').catch(() => null);
-          setStartup(startupData && startupData.startup ? startupData.startup : null);
         } catch (error) {
           setMessage({ ok: false, text: '读取同步配置失败：' + error.message });
         }
@@ -300,7 +298,7 @@ window.__ModuleLoader__.load({
       async function save() {
         setBusy('save');
         try {
-          await syncPost('/config', form);
+          await postJson('/sync/config', { patch: form });
           setMessage({ ok: true, text: '配置已保存。' });
           await load();
         } catch (error) { setMessage({ ok: false, text: '保存失败：' + error.message }); }
@@ -309,7 +307,7 @@ window.__ModuleLoader__.load({
       async function runNow() {
         setBusy('run');
         try {
-          const result = await syncPost('/run', {});
+          const result = await postJson('/sync/run', { confirm: true });
           setMessage({ ok: true, text: (result && result.message) || '已开始同步。' });
         } catch (error) { setMessage({ ok: false, text: '同步失败：' + error.message }); }
         finally { setBusy(''); }
