@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
       let payload = null;
       try { payload = await response.json(); } catch { payload = null; }
       if (!response.ok || !payload || payload.ok === false) {
-        throw new Error((payload && payload.error) || ('请求失败：' + response.status));
+        throw new Error((payload && payload.error && (payload.error.message || payload.error)) || ('请求失败：' + response.status));
       }
       return payload.data;
     }
@@ -51,7 +51,7 @@ window.__ModuleLoader__.load({
       let payload = null;
       try { payload = await response.json(); } catch { payload = null; }
       if (!response.ok || !payload || payload.ok === false) {
-        throw new Error((payload && payload.error) || ('请求失败：' + response.status));
+        throw new Error((payload && payload.error && (payload.error.message || payload.error)) || ('请求失败：' + response.status));
       }
       return payload;
     }
