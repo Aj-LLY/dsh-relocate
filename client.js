@@ -299,6 +299,17 @@ window.__ModuleLoader__.load({
           });
           setStartup(data.startup || null);
           setMessage(null);
+          const conflictData = await call('/sync/conflicts').catch(() => ({ conflicts: [] }));
+          setConflicts(conflictData.conflicts || []);
+          const inventory = await call('/export/inventory').catch(() => null);
+          if (inventory && inventory.workspaces) {
+            setWorkspaces(inventory.workspaces);
+            setPaths((current) => {
+              const next = { ...current };
+              for (const workspace of inventory.workspaces) if (!next[workspace.id]) next[workspace.id] = '';
+              return next;
+            });
+          }
         } catch (error) {
           setMessage({ ok: false, text: '读取同步配置失败：' + error.message });
         }
@@ -352,6 +363,59 @@ window.__ModuleLoader__.load({
           h('button', { className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy, onClick: save }, busy === 'save' ? '保存中…' : '保存配置'),
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: runNow }, busy === 'run' ? '同步中…' : '立即同步'),
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: load }, '重新读取')),
+        h('div', { className: 'wrel-row', style: { marginTop: 10 } },
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: async () => {
+            try { setPreview(await call('/sync/preview')); } catch (e) { setMessage({ ok: false, text: '预览失败：' + e.message }); }
+          } }, '同步预览'),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: async () => {
+            try { setDoctor(await call('/sync/doctor')); } catch (e) { setMessage({ ok: false, text: '诊断失败：' + e.message }); }
+          } }, '诊断'),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: async () => {
+            try { const data = await call('/sync/conflicts'); setConflicts(data.conflicts || []); } catch (e) { setMessage({ ok: false, text: '读取冲突失败：' + e.message }); }
+          } }, '冲突原件（' + conflicts.length + '）'),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: async () => {
+            if (!window.confirm('清理 30 天前的冲突原件与同步前备份？')) return;
+            try {
+              const result = await postJson('/sync/cleanup', { confirm: true, days: 30 });
+              setMessage({ ok: true, text: '已清理冲突 ' + result.removedConflicts + ' 个、备份 ' + result.removedBackups + ' 个。' });
+              setConflicts([]);
+            } catch (e) { setMessage({ ok: false, text: '清理失败：' + e.message }); }
+          } }, '清理 30 天前')),
+        preview ? h('pre', { className: 'wrel-mono', style: { whiteSpace: 'pre-wrap', marginTop: 8 } }, JSON.stringify(preview, null, 2)) : null,
+        doctor ? h('pre', { className: 'wrel-mono', style: { whiteSpace: 'pre-wrap', marginTop: 8 } }, JSON.stringify(doctor, null, 2)) : null,
+        conflicts.length ? h('div', { style: { marginTop: 10 } },
+          h('h2', null, '冲突原件'),
+          h('ul', { className: 'wrel-list' }, conflicts.map((conflict) => h('li', { key: conflict.id },
+            h('span', { className: 'wrel-mono' }, conflict.originalRel || conflict.id),
+            h('button', {
+              className: 'wrel-btn', type: 'button', 'data-small': 'true',
+              onClick: async () => {
+                if (!window.confirm('用冲突原件覆盖当前会话文件？原文件会先备份。')) return;
+                try {
+                  await postJson('/sync/conflicts/restore', { confirm: true, id: conflict.id });
+                  setMessage({ ok: true, text: '已还原：' + (conflict.originalRel || conflict.id) });
+                } catch (e) { setMessage({ ok: false, text: '还原失败：' + e.message }); }
+              },
+            }, '还原'))))) : null,
+        workspaces.length ? h('div', { style: { marginTop: 14 } },
+          h('h2', null, '项目文件的本机目录（路径映射）'),
+          h('p', { className: 'wrel-hint' }, '留空表示使用登记路径；填写后该项目的文件同步到这里。'),
+          workspaces.map((workspace) => h('div', { key: workspace.id, className: 'wrel-field' },
+            h('label', null, workspace.title || workspace.id),
+            h('input', {
+              value: paths[workspace.id] || '',
+              placeholder: workspace.path,
+              spellCheck: false,
+              onChange: (event) => setPaths((current) => ({ ...current, [workspace.id]: event.target.value })),
+            }))),
+          h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: async () => {
+            const mapping = {};
+            for (const [id, value] of Object.entries(paths)) if (value && value.trim()) mapping[id] = value.trim();
+            try {
+              await postJson('/sync/config', { patch: { workspacePaths: mapping } });
+              setMessage({ ok: true, text: '路径映射已保存。' });
+            } catch (e) { setMessage({ ok: false, text: '保存失败：' + e.message }); }
+          } }, '保存路径映射')) : null,
         message ? h('p', { className: message.ok ? 'wrel-ok' : 'wrel-error', style: { marginTop: 10 } }, message.text) : null);
     }
 

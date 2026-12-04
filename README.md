@@ -209,3 +209,12 @@ migrate 引擎用宿主的 `connection` 服务做身份校验；合并挂载时�
 - 配置保存在 `~/.dsh/workspace-relocate-sync.json`；首次使用会自动沿用旧 `dsh-sync.json` 的 remote/branch/enabled（只读，不覆盖旧文件）；
 - 写盘前备份到 `~/.dsh/sync/backup-<时间>/`；冲突时本机原件不动，远端版本另存到 `~/.dsh/sync-conflicts/`；
 - 本地 bare 仓库双端对拍验证：A 推送 → B 拉取到会话与工作区登记；冲突场景本机内容未被覆盖、远端版本已另存。
+### v0.9.1：只读工具 + 冲突/回执/清理 + 启动自动同步
+
+- 新的 3 个只读 Agent 工具：`sync_status`（配置与上次结果）、`sync_preview`（待同步统计）、`sync_doctor`（Git/Node/工作树/配置诊断）；均不联网、不写盘、不返回会话正文。
+- 冲突原件：`GET /sync/conflicts` 列表（带定位元数据）、`POST /sync/conflicts/restore`（覆盖前先备份）。
+- 清理：`POST /sync/cleanup {days}` 删除超期的冲突原件与同步前备份（默认 30 天）。
+- 设备回执：每次同步把 `devices/<deviceId>.json` 提交进仓库，状态里可直接看到其他设备最近一次同步。
+- 启动自动同步：配置 `enabled: true` 时，DSH 启动 6 秒后后台执行一次（失败只记日志，不阻塞进入）。
+- 项目文件路径映射：同步页可逐工作区填写本机目录，保存到配置的 `workspacePaths`。
+- 私库校验：HTTPS 地址要求匿名读取失败；SSH/本地路径跳过该校验（新增提示）。

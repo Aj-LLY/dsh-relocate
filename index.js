@@ -17,6 +17,7 @@ import { makeLogger } from './lib/host/util.js';
 import { registerRoutes } from './lib/host/routes.js';
 import { registerTools } from './lib/host/tools.js';
 import { mountVendorPlugins } from './lib/host/vendors.js';
+import { syncAdapter } from './lib/host/upstream/index.js';
 
 const name = 'dsh-workspace-relocate';
 const inject = ['tools'];
@@ -29,6 +30,23 @@ export function apply(ctx, config = {}) {
   mountVendorPlugins(ctx, log);
   registerRoutes(ctx, log);
   registerTools(ctx, tools, log, targetRoot);
+
+  // 配置开启自动同步时，启动后延迟执行一次（不阻塞进入）
+  ctx.effect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled) return;
+      try {
+        const status = await syncAdapter().status();
+        if (!status.enabled || !status.remote) return;
+        await syncAdapter().run();
+        log('info', '启动自动同步完成');
+      } catch (error) {
+        log('warn', '启动自动同步失败：' + ((error && error.message) || error));
+      }
+    }, 6000);
+    return () => { cancelled = true; clearTimeout(timer); };
+  });
 }
 
 export { name, inject };
