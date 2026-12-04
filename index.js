@@ -8,6 +8,10 @@
 //   会话文件 = <home>/sessions/<projectKey(header.cwd)>/<id>/session.v4.jsonl.zstd
 //   会话是多帧 zstd，header 单独一帧；只能替换第一帧。
 
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { homedir } from 'node:os';
+
 import {
   DEFAULT_TARGET_ROOT,
   applyRelocate,
@@ -115,12 +119,80 @@ function guard(handler) {
   };
 }
 
-function registerRelocateRoutes(ctx, log) {
-  const webServer = typeof ctx.get === 'function' ? ctx.get('webServer') : ctx.webServer;
-  if (!webServer || typeof webServer.register !== 'function') {
-    log('warn', 'webServer 不可用：迁移页面不会出现，Agent 工具仍可用');
-    return;
+// ---------------- 更新检查 ----------------
+const REPO = 'Aj-LLY/dsh-relocate';
+const REPO_URL = 'https://github.com/' + REPO + '.git';
+
+function installedVersion() {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+    return pkg.version || '0.0.0';
+  } catch { return '0.0.0'; }
+}
+
+// 宿主进程不读系统代理；这里取出 WinINET 代理，供 git 使用。
+function systemProxyEnv() {
+  const env = { ...process.env };
+  try {
+    const out = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'], { encoding: 'utf8', timeout: 4000, windowsHide: true });
+    const enabled = /ProxyEnable\s+REG_DWORD\s+0x0*1/i.test(out);
+    const match = /ProxyServer\s+REG_SZ\s+(\S+)/i.exec(out);
+    if (enabled && match) {
+      const server = match[1].trim();
+      const value = /^[a-z]+:\/\//i.test(server) ? server : 'http://' + server;
+      env.HTTPS_PROXY = value;
+      env.HTTP_PROXY = value;
+      env.ALL_PROXY = value;
+      env.NO_PROXY = 'localhost,127.0.0.1';
+    }
+  } catch { /* 无代理时直连 */ }
+  return env;
+}
+
+function parseVersion(text) {
+  return String(text || '').replace(/^v/i, '').split(/[.-]/).slice(0, 3).map((part) => parseInt(part, 10) || 0);
+}
+function compareVersions(a, b) {
+  const left = parseVersion(a);
+  const right = parseVersion(b);
+  for (let i = 0; i < 3; i++) {
+    if (left[i] !== right[i]) return left[i] > right[i] ? 1 : -1;
   }
+  return 0;
+}
+
+function checkUpdate() {
+  const installed = installedVersion();
+  const profile = process.env.DSH_PROFILE || 'desktop';
+  const result = {
+    installed,
+    latest: null,
+    hasUpdate: false,
+    updateCommand: 'dsh plugin --profile ' + profile + ' add github:' + REPO,
+    restartRequired: true,
+    checkedAt: new Date().toISOString(),
+    error: null,
+  };
+  try {
+    const out = execFileSync('git', ['ls-remote', '--tags', '--refs', REPO_URL], {
+      encoding: 'utf8', timeout: 12000, windowsHide: true, env: systemProxyEnv(),
+    });
+    const versions = out.split('\n')
+      .map((line) => /refs\/tags\/v?(\d+\.\d+\.\d+)$/.exec(line.trim()))
+      .filter(Boolean)
+      .map((match) => match[1]);
+    if (versions.length) {
+      versions.sort((a, b) => compareVersions(a, b));
+      result.latest = versions[versions.length - 1];
+      result.hasUpdate = compareVersions(result.latest, installed) > 0;
+    }
+  } catch (error) {
+    result.error = '无法读取远端版本（' + ((error && error.message) || error) + '）';
+  }
+  return result;
+}
+
+function registerRelocateRoutes(ctx, log) {
   const routes = [
     {
       method: 'GET',
@@ -132,13 +204,19 @@ function registerRelocateRoutes(ctx, log) {
         catch { backups = []; }
         sendJson(res, 200, { ok: true, data: { ...info, backups } });
       }),
+    },    {
+      method: 'GET',
+      path: '/workspace-relocate/api/update-check',
+      handler: guard(async (_req, res) => {
+        sendJson(res, 200, { ok: true, data: checkUpdate() });
+      }),
     },
     {
       method: 'POST',
       path: '/workspace-relocate/api/plan',
       handler: guard(async (req, res) => {
         const body = await readBody(req);
-        const plan = planRelocate({ from: body.from, to: body.to, targetRoot: body.targetRoot || DEFAULT_TARGET_ROOT, titles: body.titles });
+        const plan = planRelocate({ from: body.from, to: body.to, targetRoot: body.targetRoot || DEFAULT_TARGET_ROOT, titles: body.titles, sessionIds: body.sessionIds });
         sendJson(res, 200, { ok: true, data: plan });
       }),
     },
@@ -148,7 +226,7 @@ function registerRelocateRoutes(ctx, log) {
       handler: guard(async (req, res) => {
         const body = await readBody(req);
         if (body.confirm !== true) { sendJson(res, 400, { ok: false, error: '需要 confirm: true' }); return; }
-        const result = applyRelocate({ from: body.from, to: body.to, targetRoot: body.targetRoot || DEFAULT_TARGET_ROOT, titles: body.titles, confirm: true });
+        const result = applyRelocate({ from: body.from, to: body.to, targetRoot: body.targetRoot || DEFAULT_TARGET_ROOT, titles: body.titles, sessionIds: body.sessionIds, confirm: true });
         log('info', `UI 迁移完成：workspaces=${result.workspaces.length}, problems=${result.problems}`);
         sendJson(res, 200, { ok: true, data: result });
       }),
@@ -182,18 +260,30 @@ function registerRelocateRoutes(ctx, log) {
       }),
     },
   ];
-  const disposers = [];
-  for (const route of routes) {
-    try { disposers.push(webServer.register(route)); }
-    catch (error) { log('warn', `注册路由 ${route.path} 失败：${(error && error.message) || error}`); }
-  }
-  if (disposers.length) {
-    ctx.effect(() => () => {
-      for (const dispose of disposers.splice(0)) {
-        try { if (typeof dispose === 'function') dispose(); } catch { /* ignore */ }
-      }
-    });
-    log('info', `已注册 ${disposers.length} 个迁移 API 路由`);
+  const install = (webServer) => {
+    if (!webServer || typeof webServer.register !== 'function') {
+      log('warn', 'webServer 不可用：迁移页面不会出现，Agent 工具仍可用');
+      return;
+    }
+    const disposers = [];
+    for (const route of routes) {
+      try { disposers.push(webServer.register(route)); }
+      catch (error) { log('warn', `注册路由 ${route.path} 失败：${(error && error.message) || error}`); }
+    }
+    if (disposers.length) {
+      ctx.effect(() => () => {
+        for (const dispose of disposers.splice(0)) {
+          try { if (typeof dispose === 'function') dispose(); } catch { /* ignore */ }
+        }
+      });
+      log('info', `已注册 ${disposers.length} 个迁移 API 路由`);
+    }
+  };
+  // webServer 是可选服务：没有它时插件保持可用（只剩 Agent 工具），而不是整个不激活。
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['webServer'], (guarded) => install(guarded.webServer));
+  } else {
+    install(ctx.webServer);
   }
 }
 
@@ -237,6 +327,11 @@ export function apply(ctx, config = {}) {
             items: { type: 'string' },
             description: 'Optional workspace titles to migrate. Omit to migrate every workspace in the source home.',
           },
+          sessionIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional session ids to migrate. Omit to migrate every session of the selected workspaces.',
+          },
         },
         required: ['from', 'to'],
         additionalProperties: false,
@@ -261,6 +356,11 @@ export function apply(ctx, config = {}) {
             type: 'array',
             items: { type: 'string' },
             description: 'Optional workspace titles to migrate.',
+          },
+          sessionIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional session ids to migrate. Omit to migrate every session of the selected workspaces.',
           },
           confirm: { type: 'boolean', description: 'Must be true; the migration writes into the target home.' },
         },
