@@ -1782,7 +1782,7 @@ function Page() {
                 setBusy('restart'); setError(null); setMessage(null);
                 try {
                   await postJson('/restart', { confirm: true });
-                  setMessage('正在重启 DSH，请稍候…');
+                  setMessage('DSH 将在大约 4 秒内自动重启，请稍候…');
                 } catch (e) { setError(e.message); setBusy(''); }
               },
             }, busy === 'restart' ? '重启中…' : '重启 DSH')))
