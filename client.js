@@ -1775,18 +1775,7 @@ function Page() {
           h('p', { className: 'wrel-hint' }, '迁移已写入目标 home。请重启 DSH，让目标端重新加载工作区路径后再打开这些会话。'),
           h('div', { className: 'wrel-row' },
             h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: () => runVerify(to) }, busy === 'verify' ? '校验中…' : '重新校验'),
-            h('button', { className: 'wrel-btn', type: 'button', onClick: () => { setStep(1); setPlan(null); setResult(null); } }, '再做一次'),
-            h('button', {
-              className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy,
-              onClick: async () => {
-                if (!window.confirm('DSH 将退出并自动重启，未保存的输入会丢失。继续？')) return;
-                setBusy('restart'); setError(null); setMessage(null);
-                try {
-                  await postJson('/restart', { confirm: true });
-                  setMessage('DSH 将在大约 4 秒内自动重启，请稍候…');
-                } catch (e) { setError(e.message); setBusy(''); }
-              },
-            }, busy === 'restart' ? '重启中…' : '重启 DSH')))
+            h('button', { className: 'wrel-btn', type: 'button', onClick: () => { setStep(1); setPlan(null); setResult(null); } }, '再做一次')))
           : h('p', { className: 'wrel-muted' }, '尚未执行迁移。'),
         backups.length ? h('div', { style: { marginTop: 18 } },
           h('h2', null, '可回退的备份'),
