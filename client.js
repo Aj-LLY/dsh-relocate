@@ -1453,6 +1453,7 @@ function Page() {
       const [backups, setBackups] = useState([]);
       const [busy, setBusy] = useState('');
       const [error, setError] = useState(null);
+      const [message, setMessage] = useState(null);
       const [updateInfo, setUpdateInfo] = useState(readUpdateCache);
       const [checkingUpdate, setCheckingUpdate] = useState(false);
       const [fromManual, setFromManual] = useState(false);
