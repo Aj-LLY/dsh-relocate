@@ -1676,7 +1676,7 @@ function Page() {
         h('div', { className: 'wrel-row', style: { marginTop: 12 } },
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: () => refreshStatus().catch((e) => setError(e.message)) }, '重新检测'),
           h('button', {
-            className: 'wrel-btn', type: 'button', disabled: !!busy, 'data-small': 'true',
+            className: 'wrel-btn', type: 'button', disabled: !!busy,
             onClick: async () => {
               if (!window.confirm('按会话 header 重建目标端登记表？会去重同名路径、把重复会话副本移入回收站，并清理幽灵会话。请先完全退出目标端 DSH。')) return;
               setBusy('repair'); setError(null); setMessage(null);
@@ -1691,7 +1691,7 @@ function Page() {
             },
           }, busy === 'repair' ? '修复中…' : '修复登记表'),
           h('button', {
-            className: 'wrel-btn', type: 'button', disabled: !!busy, 'data-small': 'true',
+            className: 'wrel-btn', type: 'button', disabled: !!busy,
             onClick: async () => {
               if (!window.confirm('把 storages 下的旧副本、旧备份与旧修复脚本移入回收站？不会删除 workspace.json。')) return;
               setBusy('cleanup'); setError(null); setMessage(null);
@@ -1716,6 +1716,12 @@ function Page() {
           '源：', h('span', { className: 'wrel-mono' }, plan.from),
           ' → 目标：', h('span', { className: 'wrel-mono' }, plan.to),
           '（新工作区目录位于 ', h('span', { className: 'wrel-mono' }, plan.targetRoot), '，列表中的会话均来自源 home）'),
+        plan.skippedMissing && plan.skippedMissing.length
+          ? h('p', { className: 'wrel-hint' }, '已跳过源目录不存在的工作区：' + plan.skippedMissing.map((item) => item.title).join('、'))
+          : null,
+        plan.duplicates && plan.duplicates.length
+          ? h('p', { className: 'wrel-hint' }, '同名工作区只保留一个：' + plan.duplicates.map((item) => item.title + '（保留 ' + item.kept + '）').join('；'))
+          : null,
         h('div', { className: 'wrel-summary' },
           h('span', null, '工作区 ', h('b', null, selectedWorkspaces.length), ' / ' + plan.workspaces.length),
           h('span', null, '会话 ', h('b', null, selectedSessionIds.length)),
