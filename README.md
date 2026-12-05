@@ -169,16 +169,16 @@ lib/engine.js                本地迁移引擎与 DSH 会话格式工具
 lib/host/routes.js           HTTP 契约路由
 lib/host/tools.js            9 个 Agent 工具
 lib/host/guard.js            同源/JSON/体积校验与统一错误信封
-lib/host/upstream/           内部 RPC 与适配层（migrate / sync）
+lib/host/bridge/             内部桥接层（RPC 与适配）
 lib/host/sync-engine/        自研同步引擎
   config.js / git.js / snapshot.js / maintenance.js / onboarding.js / index.js
 lib/host/vendors.js          合入的上游宿主引擎挂载（仅内部）
-lib/migrate/                 跨机搬家引擎（上游原样，MIT）
+lib/migrate/                 跨机搬家引擎（已重写，MIT 归属见 NOTICE）
 client.src.js                浏览器端 UI 源码
 scripts/build-client.mjs     构建：client.src.js → client.js
 ```
 
-上游 dsh-workspace-migrate 的宿主引擎作为「跨机搬家」的内部实现被适配层调用；持续同步已完全由本插件自研引擎实现，不再依赖上游 chatsync。
+「跨机搬家」引擎已合入本仓库并按本插件规范重写（`lib/migrate`），路由只经内部桥接层（`lib/host/bridge`）调用；持续同步为本插件自研引擎。代码归属与 MIT 许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ---
 
@@ -228,12 +228,12 @@ pwsh -File scripts/normalize-eol.ps1
 
 ## 鸣谢
 
-本插件合入了两个上游插件的代码（均为 MIT，源码保留在 `lib/` 下并保留各自 LICENSE）：
+以下项目的原始实现以 MIT 许可参考/派生，代码已按本插件规范重写：
 
-| 上游 | 作者 | 在本插件中的角色 |
+| 项目 | 作者 | 在本插件中的角色 |
 | --- | --- | --- |
-| [dsh-workspace-migrate](https://github.com/lij0000-arch/dsh-workspace-migrate) | [lij0000-arch](https://github.com/lij0000-arch) | 跨机搬家的导出/导入引擎（`.dshmig`、会话重建、会话路径） |
-| [dsh-chatsync](https://github.com/dpskk2/dsh-chatsync) | [dpskk2](https://github.com/dpskk2) | 持续同步的行为参考（私有仓库、冲突处理、恢复）；宿主引擎已被本插件自研实现替换 |
+| [dsh-workspace-migrate](https://github.com/lij0000-arch/dsh-workspace-migrate) | [lij0000-arch](https://github.com/lij0000-arch) | 跨机搬家的导出/导入引擎（`.dshmig`、会话重建、会话路径）；已重写 |
+| [dsh-chatsync](https://github.com/dpskk2/dsh-chatsync) | [dpskk2](https://github.com/dpskk2) | 持续同步的行为参考（私有仓库、冲突处理、恢复）；未保留其源代码，由本插件自研实现 |
 
 ---
 
@@ -277,7 +277,8 @@ pwsh -File scripts/normalize-eol.ps1
 
 | 版本 | 要点 |
 | --- | --- |
-| **1.1.0** | 终版：全部自有代码补充 JSDoc 与分节注释，按 DSH/JS 规范整理；`client.js` 由源码重新构建；稳定的 44 接口 / 9 工具契约 |
+| **1.2.0** | 合并引擎完成重写：跨机搬家引擎全部改为本插件注释与结构，移除上游命名与残留；目录 upstream → ridge；新增 THIRD_PARTY_NOTICES |
+| 1.1.0 | 全部自有代码补充 JSDoc 与分节注释，按 DSH/JS 规范整理；client.js 由源码重新构建；稳定的 44 接口 / 9 工具契约 |
 | 1.0.4 | 修复同步阻塞宿主：git 全部异步化并加硬超时，`/status` 不再被 `fetch` 卡死 |
 | 1.0.3 | 本地缓存优先渲染（`status` / `syncForm` / `syncStatus` / `exportInventory`） |
 | 1.0.2 | 请求超时与重试、设置页精简、同步进度面板（阶段/字节/速度/上次同步） |
