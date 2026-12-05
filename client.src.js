@@ -101,11 +101,13 @@ window.__ModuleLoader__.load({
       return h('span', { className: 'wrel-badge', 'data-tone': 'warn' }, '待复制');
     }
     function shortId(id) { return String(id || '').replace(/^session-/, '').slice(0, 8); }
+    // 统一的大小格式化：B / KB / MB / GB（KB、MB 保留 1 位，GB 保留 2 位）
     function formatSize(bytes) {
-      if (!bytes) return '0 B';
-      if (bytes < 1024) return bytes + ' B';
-      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-      return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+      const value = Number(bytes) || 0;
+      if (value < 1024) return value + ' B';
+      if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
+      if (value < 1024 * 1024 * 1024) return (value / 1024 / 1024).toFixed(1) + ' MB';
+      return (value / 1024 / 1024 / 1024).toFixed(2) + ' GB';
     }
     function formatTime(iso) {
       if (!iso) return '';
@@ -200,6 +202,7 @@ window.__ModuleLoader__.load({
 .wrel-status-label{font-size:11px;letter-spacing:.02em;color:var(--dsw-alias-text-2,#8a94a6)}
 .wrel-status-value{font-size:13px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wrel-status-value.wrel-wrap-text{white-space:normal;word-break:break-all}
+.wrel-wrap-text{white-space:normal;word-break:break-all}
 .wrel-status-foot{margin-top:10px;padding-top:9px;border-top:1px dashed var(--dsw-alias-border-1,#e3e7ec);display:flex;flex-direction:column;gap:3px}
 .wrel-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 16px}
 .wrel-checks{display:flex;flex-wrap:wrap;gap:10px 22px;margin:4px 0 14px;padding:10px 12px;border:1px solid var(--dsw-alias-border-1,#eef1f4);border-radius:10px;background:var(--dsw-alias-bg-2,#fafbfc)}
@@ -376,8 +379,8 @@ function SyncProgress(props) {
         progress ? h('div', { className: 'wrel-progress' }, h('div', { className: 'wrel-progress-bar' })) : null,
         h('div', { className: 'wrel-row' },
           h('span', { className: 'wrel-muted' }, progress ? ('进行中 · ' + (stage || '准备')) : '空闲（点「立即同步」开始）'),
-          h('span', { className: 'wrel-mono' }, Math.round(bytes / 1024) + ' KB'),
-          speed ? h('span', { className: 'wrel-mono' }, Math.round(speed / 1024) + ' KB/s') : null,
+          h('span', { className: 'wrel-mono' }, formatSize(bytes)),
+          speed ? h('span', { className: 'wrel-mono' }, formatSize(speed) + '/s') : null,
           elapsed ? h('span', { className: 'wrel-mono' }, (elapsed / 1000).toFixed(1) + ' s') : null),
         lastRun
           ? h('div', { className: 'wrel-status-foot' },
@@ -388,7 +391,7 @@ function SyncProgress(props) {
               '拉取 ' + ((lastRun.pulled && lastRun.pulled.sessions) || 0) + ' 个文件'
               + ' · 冲突 ' + ((lastRun.pulled && lastRun.pulled.conflicts) || 0)
               + ' · ' + (lastRun.pushed ? '已推送' : '无变更')
-              + (lastRun.snapshot && lastRun.snapshot.bytes ? ' · 快照 ' + Math.round(lastRun.snapshot.bytes / 1024) + ' KB' : '')))
+              + (lastRun.snapshot && lastRun.snapshot.bytes ? ' · 快照 ' + formatSize(lastRun.snapshot.bytes) : '')))
           : h('div', { className: 'wrel-status-foot' }, h('span', { className: 'wrel-muted' }, '尚未同步过。')));
     }
 
@@ -627,8 +630,8 @@ function SyncProgress(props) {
             h('option', { value: 'keep-remote' }, '保留远端'),
             h('option', { value: 'keep-local' }, '保留本地（远端另存）'))),
         progress ? h('p', { className: 'wrel-muted' },
-          '同步中：' + (progress.stage || '') + ' · ' + Math.round((progress.bytes || 0) / 1024) + ' KB'
-          + (progress.speedBps ? (' · ' + Math.round(progress.speedBps / 1024) + ' KB/s') : '')) : null,
+          '同步中：' + (progress.stage || '') + ' · ' + formatSize(progress.bytes)
+          + (progress.speedBps ? (' · ' + formatSize(progress.speedBps) + '/s') : '')) : null,
         h('div', { className: 'wrel-row', style: { marginTop: 10 } },
           h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: async () => {
             try { setPreview(await call('/sync/preview')); } catch (e) { setMessage({ ok: false, text: '预览失败：' + e.message }); }
@@ -884,13 +887,6 @@ function SyncProgress(props) {
         onClick: (event) => { if (event.target === event.currentTarget) props.onClose(); },
       }, dialog);
     }
-    function formatBytes(bytes) {
-      const value = Number(bytes) || 0;
-      if (value < 1024) return value + ' B';
-      if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
-      if (value < 1024 * 1024 * 1024) return (value / 1024 / 1024).toFixed(1) + ' MB';
-      return (value / 1024 / 1024 / 1024).toFixed(2) + ' GB';
-    }
 
     function TaskProgress(props) {
       const task = props.task;
@@ -993,7 +989,7 @@ function SyncProgress(props) {
         h('div', { className: 'wrel-row', style: { marginBottom: 8 } },
           h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => setSelected(workspaces.map((workspace) => workspace.id)) }, '全选'),
           h('button', { className: 'wrel-btn', type: 'button', 'data-small': 'true', onClick: () => setSelected([]) }, '清空'),
-          h('span', { className: 'wrel-muted' }, '已选 ' + selected.length + ' 个工作区 · ' + formatBytes(totalBytes))),
+          h('span', { className: 'wrel-muted' }, '已选 ' + selected.length + ' 个工作区 · ' + formatSize(totalBytes))),
         h('div', { className: 'wrel-scroll' },
           h('table', { className: 'wrel-table' },
             h('thead', null, h('tr', null, h('th', null, ''), h('th', null, '工作区'), h('th', null, '路径'), h('th', null, '会话'), h('th', null, '体积'))),
@@ -1002,7 +998,7 @@ function SyncProgress(props) {
               h('td', null, workspace.title || '(未命名)'),
               h('td', { className: 'wrel-mono' }, workspace.path),
               h('td', null, String(workspace.sessionCount || 0)),
-              h('td', null, formatBytes(workspace.bytes))))))),
+              h('td', null, formatSize(workspace.bytes))))))),
         h('div', { className: 'wrel-row', style: { marginTop: 14 } },
           h('label', { className: 'wrel-field', style: { margin: 0, flex: '1 1 220px' } },
             h('label', null, '目标系统'),
@@ -1029,7 +1025,7 @@ function SyncProgress(props) {
             busy === 'run' ? '导出中…' : ('开始导出（' + selected.length + ' 个项目）'))),
         h(TaskProgress, { task }),
         result ? h('div', { className: 'wrel-ok', style: { marginTop: 10 } },
-          '导出完成：' + result.workspaces + ' 个工作区 · ' + result.sessions + ' 个会话 · ' + formatBytes(result.bytes)
+          '导出完成：' + result.workspaces + ' 个工作区 · ' + result.sessions + ' 个会话 · ' + formatSize(result.bytes)
           + (result.files.length ? '；文件：' + result.files.join('、') : '')
           + (result.largeFiles && result.largeFiles.length ? '；' + result.largeFiles.length + ' 个超限文件已放入 .large 目录' : '')) : null,
         h('div', { style: { marginTop: 18, borderTop: '1px dashed var(--dsw-alias-border-1,#e3e7ec)', paddingTop: 12 } },
@@ -1048,7 +1044,7 @@ function SyncProgress(props) {
                     h('td', null, h('input', { type: 'checkbox', checked: updateSel.includes(bundle.path), onChange: (event) => setUpdateSel((current) => event.target.checked ? [...current, bundle.path] : current.filter((path) => path !== bundle.path)) })),
                     h('td', null, bundle.name),
                     h('td', null, String(bundle.sessionCount || 0)),
-                    h('td', null, formatBytes(bundle.bytes))))))),
+                    h('td', null, formatSize(bundle.bytes))))))),
               h('button', { className: 'wrel-btn', type: 'button', disabled: !!updateBusy || updateSel.length === 0, onClick: runUpdateBundles },
                 updateBusy === 'run' ? '更新中…' : ('更新选中的 ' + updateSel.length + ' 个包')))
             : h('p', { className: 'wrel-muted' }, '还没有迁移包（导出后会出现在这里）。'),
@@ -1160,7 +1156,7 @@ function SyncProgress(props) {
               })),
               h('td', null, pack.name),
               h('td', null, String(pack.sessionCount || 0)),
-              h('td', null, formatBytes(pack.bytes)),
+              h('td', null, formatSize(pack.bytes)),
               h('td', null, h('span', { className: 'wrel-badge', 'data-tone': pack.overlap && pack.overlap.existing ? 'warn' : 'ok' },
                 pack.overlap && pack.overlap.existing ? ('部分已存在 ' + pack.overlap.existing + '/' + pack.overlap.total) : '可导入'))))))
         ) : null,
@@ -1403,10 +1399,10 @@ function MigratePanel() {
       const chosenCount = selectable.filter((session) => chosen[session.sessionId] !== false).length;
       const head = h('thead', null, h('tr', null,
         h('th', null, ''),
-        h('th', null, '会话'),
+        h('th', null, '会话（源）'),
         h('th', null, '大小'),
         h('th', null, '最后更新'),
-        h('th', null, '内容')));
+        h('th', null, '内容（对比目标）')));
       const rows = workspace.sessions.map((session) => {
         if (session.action) {
           return h('tr', { key: session.sessionId },
@@ -1602,6 +1598,10 @@ function Page() {
     const chosen = selection[key] || {};
           const chosenCount = workspace.sessions.filter((s) => !s.action && chosen[s.sessionId] !== false).length;
           const open = openWorkspaces.includes(key);
+          // 源 home 的会话大小合计（只统计勾选的会话）
+          const chosenBytes = workspace.sessions.reduce((sum, session) => (
+            !session.action && chosen[session.sessionId] !== false ? sum + (Number(session.sizeBytes) || 0) : sum
+          ), 0);
           planRows.push(h('tr', { key: key + '-row' },
             h('td', null, h('input', {
               type: 'checkbox',
@@ -1611,8 +1611,9 @@ function Page() {
                 : [...current, workspace.title]),
             })),
             h('td', null, workspace.title),
-            h('td', { className: 'wrel-mono' }, workspace.targetPath),
-            h('td', null, chosenCount + ' / ' + workspace.sessions.length),
+            h('td', { className: 'wrel-mono wrel-wrap-text' }, workspace.sourcePath || ''),
+            h('td', { className: 'wrel-mono wrel-wrap-text' }, workspace.targetPath),
+            h('td', null, chosenCount + ' / ' + workspace.sessions.length + ' · ' + formatSize(chosenBytes)),
             h('td', null, workspace.targetDirExists
               ? h('span', { className: 'wrel-badge', 'data-tone': 'warn' }, '将复用副本')
               : h('span', { className: 'wrel-badge', 'data-tone': 'ok' }, '复制目录')),
@@ -1626,7 +1627,7 @@ function Page() {
             }, open ? '收起会话' : '选择会话'))));
           if (open) {
             planRows.push(h('tr', { key: key + '-sessions' },
-              h('td', { colSpan: 6 }, h(SessionPicker, {
+              h('td', { colSpan: 7 }, h(SessionPicker, {
                 workspace,
                 chosen,
                 onToggle: (id) => toggleSession(key, id),
@@ -1710,17 +1711,28 @@ function Page() {
       const stepTwo = plan ? h('div', { className: 'wrel-card' },
         h('h2', null, '预演与选择'),
         h('p', { className: 'wrel-hint' }, '按工作区或单个会话勾选要迁移的内容；取消勾选的不会被复制、登记或改写。'),
+        h('p', { className: 'wrel-hint' },
+          '源：', h('span', { className: 'wrel-mono' }, plan.from),
+          ' → 目标：', h('span', { className: 'wrel-mono' }, plan.to),
+          '（新工作区目录位于 ', h('span', { className: 'wrel-mono' }, plan.targetRoot), '，列表中的会话均来自源 home）'),
         h('div', { className: 'wrel-summary' },
           h('span', null, '工作区 ', h('b', null, selectedWorkspaces.length), ' / ' + plan.workspaces.length),
           h('span', null, '会话 ', h('b', null, selectedSessionIds.length)),
+          h('span', null, '已选大小 ', h('b', null, formatSize(plan.workspaces.reduce((sum, workspace) => {
+            const chosenMap = selection[workspace.key || workspace.title] || {};
+            return sum + workspace.sessions.reduce((total, session) => (
+              !session.action && chosenMap[session.sessionId] !== false ? total + (Number(session.sizeBytes) || 0) : total
+            ), 0);
+          }, 0)))),
           h('span', null, '目标根目录 ', h('span', { className: 'wrel-mono' }, plan.targetRoot))),
         h('div', { className: 'wrel-scroll' },
           h('table', { className: 'wrel-table' },
             h('thead', null, h('tr', null,
               h('th', null, ''),
               h('th', null, '工作区'),
-              h('th', null, '目标路径'),
-              h('th', null, '会话'),
+              h('th', null, '源路径（源 home）'),
+              h('th', null, '目标路径（目标 home）'),
+              h('th', null, '会话 · 大小'),
               h('th', null, '状态'),
               h('th', null, ''))),
             h('tbody', null, planRows))),
