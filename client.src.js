@@ -357,7 +357,8 @@ window.__ModuleLoader__.load({
             h('button', { className: 'wrel-btn', type: 'button', onClick: props.onClose }, '关闭'))));
     }
     const SYNC_STAGES = ['校验仓库', '建立工作树', '拉取远端', '应用远端', '生成本机快照', '提交并推送'];
-    function SyncProgress(props) {
+    // ============ 持续同步 ============
+function SyncProgress(props) {
       const progress = props.progress;
       const lastRun = props.lastRun;
       const stage = progress && progress.stage;
@@ -1317,7 +1318,8 @@ window.__ModuleLoader__.load({
             h('span', { className: 'wrel-muted' }, '改完需重启 DSH 生效'))) : null);
     }
 
-    function MigratePanel() {
+    // ============ 跨机搬家 ============
+function MigratePanel() {
       const [sub, setSub] = useState('export');
       return h('div', { className: 'wrel-card' },
         h('h2', null, '跨机搬家'),
@@ -1432,7 +1434,8 @@ window.__ModuleLoader__.load({
         h('table', null, head, body));
     }
 
-    function Page() {
+    // ============ 主页面（本地迁移） ============
+function Page() {
       const [step, setStep] = useState(1);
       const [status, setStatus] = useState(() => readCache('status', null));
       const [from, setFrom] = useState('');
@@ -1753,7 +1756,8 @@ window.__ModuleLoader__.load({
           tab === 'export' ? h(MigratePanel, null, null) : null));
     }
 
-    function SettingsSection(props) {
+    // ============ 设置页 ============
+function SettingsSection(props) {
       const [updateInfo, setUpdateInfo] = useState(readUpdateCache);
       useEffect(() => {
         checkUpdate().then(setUpdateInfo).catch((e) => setUpdateInfo({ installed: '?', hasUpdate: false, error: e.message }));

@@ -22,6 +22,7 @@ import { syncAdapter } from './lib/host/upstream/index.js';
 const name = 'dsh-workspace-relocate';
 const inject = ['tools'];
 
+/** 插件入口：挂载上游引擎、注册路由与工具、启动与退出自动同步 */
 export function apply(ctx, config = {}) {
   const log = makeLogger(ctx);
   const tools = typeof ctx.get === 'function' ? ctx.get('tools') : ctx.tools;
