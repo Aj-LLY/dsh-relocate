@@ -1757,40 +1757,6 @@ function Page() {
           tab === 'export' ? h(MigratePanel, null, null) : null));
     }
 
-    // ============ 设置页 ============
-function SettingsSection(props) {
-      const [updateInfo, setUpdateInfo] = useState(readUpdateCache);
-      useEffect(() => {
-        checkUpdate().then(setUpdateInfo).catch((e) => setUpdateInfo({ installed: '?', hasUpdate: false, error: e.message }));
-      }, []);
-      const needUpdate = updateInfo && updateInfo.hasUpdate;
-      const versionText = !updateInfo
-        ? '正在读取版本状态…'
-        : (updateInfo.error
-          ? ('版本检测失败：' + updateInfo.error)
-          : (needUpdate
-            ? ('发现新版本 v' + updateInfo.latest + '（当前 v' + updateInfo.installed + '），更新后需重启 DSH。')
-            : ('当前版本 v' + updateInfo.installed + '，已是最新。')));
-      return h('div', { className: 'wrel-wrap', style: { padding: 0, maxWidth: 'none' } },
-        h('style', null, CSS),
-        h('div', { className: 'wrel-card', style: { marginBottom: 0 } },
-          h('h2', null, '工作区迁移'),
-          h('p', { className: updateInfo && updateInfo.error ? 'wrel-error' : 'wrel-hint' }, versionText),
-          h('div', { className: 'wrel-row' },
-            h('button', {
-              className: 'wrel-btn', type: 'button', 'data-primary': 'true',
-              onClick: () => { if (nav) nav.selectPanel('workspace-relocate'); else props?.close?.(); },
-            }, '打开迁移页面'),
-            h('button', {
-              className: 'wrel-btn', type: 'button',
-              onClick: () => checkUpdate().then(setUpdateInfo).catch(() => {}),
-            }, '检查更新'),
-            needUpdate ? h('button', {
-              className: 'wrel-btn', type: 'button',
-              onClick: () => { try { navigator.clipboard.writeText(updateInfo.updateCommand); } catch { /* ignore */ } },
-            }, '复制更新命令') : null)));
-    }
-
     function NavIcon(props) {
       return h('span', { className: 'wrel-nav-icon', onClick: () => { if (nav) nav.selectPanel('workspace-relocate'); } },
         h('svg', {
@@ -1815,14 +1781,9 @@ function SettingsSection(props) {
         NavIcon,
       ));
       const SafePage = () => h(ErrorBoundary, null, h(Page));
-      const SafeSettings = () => h(ErrorBoundary, null, h(SettingsSection));
       ctx.slots.inject('main', () => ctx.slots.register(
         { name: 'main', key: 'workspace-relocate', id: 'workspace-relocate-panel' },
         SafePage,
-      ));
-      ctx.slots.inject('settings.section', () => ctx.slots.register(
-        { name: 'settings.section', id: 'workspace-relocate-settings', order: 240, title: '工作区迁移' },
-        SafeSettings,
       ));
     }
 

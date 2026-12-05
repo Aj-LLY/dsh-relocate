@@ -172,7 +172,7 @@ lib/host/guard.js            同源/JSON/体积校验与统一错误信封
 lib/host/bridge/             内部桥接层（RPC 与适配）
 lib/host/sync-engine/        自研同步引擎
   config.js / git.js / snapshot.js / maintenance.js / onboarding.js / index.js
-lib/host/vendors.js          合入的上游宿主引擎挂载（仅内部）
+lib/host/engines.js          合并引擎挂载（仅内部）
 lib/migrate/                 跨机搬家引擎（已重写，MIT 归属见 NOTICE）
 client.src.js                浏览器端 UI 源码
 scripts/build-client.mjs     构建：client.src.js → client.js
@@ -255,7 +255,7 @@ pwsh -File scripts/normalize-eol.ps1
 - 「正在读取工作区 / 同步配置」超时后显示错误与「重试」按钮；
 - 设置页精简：移除「检测到 N 个数据目录」「可回退备份」等冗余行，只保留版本状态与操作按钮；
 - 文案修正：「若已启用 ChatSync 持续同步」→「若已启用「持续同步」」；
-- 移除主页面底部上游鸣谢段落（鸣谢保留在 README）；
+- 移除主页面底部鸣谢段落（鸣谢保留在 README 与 NOTICE）；
 - 新增「同步进度」面板：阶段步骤（校验/工作树/拉取/应用/快照/推送）、进度条、已传输 KB、速度、用时，以及上次同步的时间、耗时、拉取数、冲突数、推送状态与快照大小。
 ### v1.0.3：本地缓存优先渲染
 
@@ -277,7 +277,7 @@ pwsh -File scripts/normalize-eol.ps1
 
 | 版本 | 要点 |
 | --- | --- |
-| **1.2.0** | 合并引擎完成重写：跨机搬家引擎全部改为本插件注释与结构，移除上游命名与残留；目录 upstream → ridge；新增 THIRD_PARTY_NOTICES |
+| 1.2.0 | 合并引擎重写：注释与结构统一为本插件风格，目录 `bridge`，移除旧命名 |
 | 1.1.0 | 全部自有代码补充 JSDoc 与分节注释，按 DSH/JS 规范整理；client.js 由源码重新构建；稳定的 44 接口 / 9 工具契约 |
 | 1.0.4 | 修复同步阻塞宿主：git 全部异步化并加硬超时，`/status` 不再被 `fetch` 卡死 |
 | 1.0.3 | 本地缓存优先渲染（`status` / `syncForm` / `syncStatus` / `exportInventory`） |
@@ -285,7 +285,7 @@ pwsh -File scripts/normalize-eol.ps1
 | 1.0.1 | 同步页状态卡片栅格化、表单两列、开关分组、GitHub CLI 状态修复 |
 | 1.0.0 | 稳定版：移除死代码、统一样式、重写 README |
 | 0.10.x | 冲突对比（行号级）、冲突另建会话、备份还原、设备回执、设置版本接管、GitHub 默认仓库与代理 |
-| 0.9.x | 自研同步引擎接管（不再依赖上游 chatsync） |
+| 0.9.x | 自研同步引擎接管 |
 | 0.8.x | 导入/导出与会话路径适配层、契约统一 |
 | 0.1–0.7 | 本地迁移引擎、插件骨架与 UI |
 
@@ -294,4 +294,4 @@ pwsh -File scripts/normalize-eol.ps1
 - Release 页面：<https://github.com/Aj-LLY/dsh-relocate/releases>
 - 安装/更新：`dsh plugin --profile desktop add github:Aj-LLY/dsh-relocate`，更新后重启 DSH
 - 已知限制与安全说明见上文「安全与限制」
-- 上游代码（`lib/migrate`）保持原样不重构，以降低与上游合并的冲突
+- `lib/migrate` 已按本插件规范重写；`lib/migrate/tools` 为本地化的离线修复脚本

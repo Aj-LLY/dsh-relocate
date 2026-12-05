@@ -5,7 +5,7 @@
 ## 1. 目标
 
 1. 「跨机搬家」与「持续同步」两个标签完全由本插件自绘，统一使用现有 `.wrel-*` 视觉语言；
-2. 不再把 `lib/migrate/client.js`（上游 117 KB 浏览器端）打进 `client.js`，构建产物只含我们自己的代码；
+2. `client.js` 只含本插件 UI 源码的构建产物；
 3. **引擎保持原样**（`lib/migrate/index.js`、`lib/chatsync/lib/**`），只换界面与接口封装；
 4. 所有接口继续走本插件命名空间 `/workspace-relocate/api/*`。
 
@@ -85,7 +85,7 @@
 ## 5. 构建与文件变更
 
 1. `scripts/build-client.mjs`：删除 migrate client 的提取与注入，`client.js` = `client.src.js` 直接产出；
-2. `lib/migrate/client.js`：**不再打包**。文件保留在仓库（上游原样，便于对照与升级），README 注明"不参与构建"；
+2. 早期合并的浏览器端代码已删除，仓库只保留本插件 UI；
 3. 体积：`client.js` 从 167 KB 降到约 90 KB（自绘代码增加约 40 KB 后约 130 KB）；
 4. `package.json` 的 `files` 不变（`lib` 已覆盖）。
 
@@ -93,7 +93,7 @@
 
 | 风险 | 处理 |
 | --- | --- |
-| 引擎字段随上游变化 | 前端只依赖上表字段；升级上游时跑一次 `node scripts/build-client.mjs` 与本地联调 |
+| 引擎字段变化 | 前端只依赖上表字段；变更后跑一次 `node scripts/build-client.mjs` 与本地联调 |
 | 分叉导入语义复杂 | 首版提供「追加（默认）/ 跳过」；「作为分叉」作为高级选项，默认不选中 |
 | 4 GiB 超限 | 沿用引擎 `largeFiles` 结果提示，不自行改写引擎 |
 | 写盘操作 | 全部在引擎内完成；前端只发请求，不直接碰文件 |
@@ -106,11 +106,11 @@
 3. 导入页扫描 + 包勾选 + 体检展示；
 4. 导入提交 + 完成页（含重启提示、撤销）；
 5. 持续同步页补状态行与统一 API；
-6. 移除构建中的上游客户端 → v0.8.0 发布、README/DETAIL 更新。
+6. 移除构建中的外部客户端 → 发布、README/DETAIL 更新。
 
 ## 8. 验收标准
 
-- `client.js` 中不再出现上游 migrate 客户端代码（无 `dsh-migrate` 命名空间组件）；
+- `client.js` 中不含任何外部客户端代码；
 - 导出：勾选 2 个工作区 → 生成 2 个 `.dshmig`，结果计数与引擎返回一致；
 - 导入：选目录 → 扫描出包 → 体检 → 导入完成 → 显示"请重启 DSH"，并能撤销；
 - 所有请求走 `/workspace-relocate/api/migrate/*`；

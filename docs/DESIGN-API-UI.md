@@ -1,7 +1,7 @@
 # 插件自有 API 契约 + 自绘界面方案（v0.8.0）
 
 状态：**待确认后实施**。本方案把「跨机搬家」「持续同步」的对外接口全部收归本插件定义：
-上游引擎（migrate / chatsync）只作为内部实现，不再对外暴露任何自己的路径、字段或错误格式。
+合并引擎（跨机搬家）只作为内部实现，不再对外暴露任何内部路径、字段或错误格式。
 
 ## 1. 统一约定（所有接口）
 
@@ -138,7 +138,7 @@
 
 **POST `/sync/run`** `{ "confirm": true }` → `{ "ok": true, "data": { "started": true, "message": "…" } }`
 
-**POST `/sync/offline`** `{ "confirm": true }` → 暂停当前启动同步（等价上游 `startup {action:'offline'}`）。
+**POST `/sync/offline`** `{ "confirm": true }` → 暂停当前启动同步。
 
 ## 5. 任务模型（统一）
 
@@ -156,12 +156,12 @@ lib/host/routes.js          → 只注册本插件契约路由
 lib/host/upstream/
   migrate.js                → 把契约请求转成引擎调用，把引擎结果转成契约响应
   sync.js                   → 同上（chatsync）
-  rpc.js                    → 收集上游路由、按路径在进程内分派（不注册到 webServer）
+  rpc.js                    → 收集合并引擎路由、按路径在进程内分派（不注册到 webServer）
 ```
 
-- 上游 `webServer.register` 的调用被 `rpc.js` 截获，**不注册到真实服务器**，只做内存路由表；
-- 适配层调用 `rpc.dispatch('/api/dsh-migrate/inventory', { method:'GET' })`，拿到上游 JSON 后映射为本契约字段；
-- 这样对外只有 `/workspace-relocate/api/**`，上游的路径、错误格式、字段名都不外泄。
+- 合并引擎的 `webServer.register` 调用被 `rpc.js` 截获，**不注册到真实服务器**，只做内存路由表；
+- 适配层调用内部路由（`/workspace-relocate/api/migrate/*`），把结果映射为本契约字段；
+- 这样对外只有 `/workspace-relocate/api/**`，内部路径、错误格式、字段名都不外泄。
 
 ## 7. 界面组件（基于本契约）
 
@@ -176,8 +176,8 @@ lib/host/upstream/
 
 ## 8. 构建与代码变更
 
-1. `scripts/build-client.mjs`：**不再打包上游客户端**，`client.js` 仅由 `client.src.js` 产出；
-2. `lib/migrate/client.js`、`lib/chatsync/lib/client.js` 保留在仓库（上游原样，便于对照），但不参与构建；
+1. `scripts/build-client.mjs`：`client.js` 仅由 `client.src.js` 产出；
+2. 早期合并的浏览器端代码已删除，仓库只保留本插件 UI 源码；
 3. 新增 `lib/host/upstream/*`（适配层，约 300 行）；
 4. 删除 `lib/host/vendors.js` 的"注册到真实 webServer"逻辑，改为内存 RPC；
 5. `client.js` 预计 90–130 KB。
@@ -185,7 +185,7 @@ lib/host/upstream/
 ## 9. 验收标准
 
 - `curl /workspace-relocate/api/export/inventory` 返回本契约结构（200）；
-- 上游路径（`/dsh-sync/api/*`、`/api/dsh-migrate/*`）在本插件进程内**不再注册**（403/404，只有 DSH 的 `/api/*` 围栏兜底）；
+- 历史路径在本插件进程内**不再注册**（403/404，只有 DSH 的 `/api/*` 围栏兜底）；
 - 导出 2 个工作区 → 结果与契约 `result` 一致；导入完成后返回 `restartRequired: true`；
 - 所有错误都是 `{ ok:false, error:{code,message} }`。
 
@@ -197,4 +197,4 @@ lib/host/upstream/
 4. `/import/scan`、`/import/preview`、`/import/run`、`/import/rollback`
 5. 导入页 UI（扫描、体检、同名对比、完成页）
 6. `/sync/status|config|run|offline` + 同步页改造
-7. 移除构建中的上游客户端，发布 v0.8.0
+7. 移除构建中的外部客户端，发布 v0.8.0
