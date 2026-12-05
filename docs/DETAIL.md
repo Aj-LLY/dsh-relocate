@@ -1,8 +1,8 @@
-# 工作区迁移
+# 数据迁移
 
 **dsh-workspace-relocate** 是一个 DSH 插件：一个入口做三类迁移——本机换路径、跨机一次性搬家、跨机持续同步。
 
-- 侧栏入口：**工作区迁移**
+- 侧栏入口：**数据迁移**
 - 页面标签：**本地迁移 / 跨机搬家 / 持续同步**
 - 接口：`/workspace-relocate/api/**`（44 条）
 - Agent 工具：9 个（6 个迁移 + 3 个只读同步诊断）
@@ -109,3 +109,22 @@ dsh plugin --profile desktop add github:Aj-LLY/dsh-relocate
 | `~/.dsh/sync-conflicts/` | 冲突原件 |
 | `~/.dsh/migrations/` | 默认导出目录（`.dshmig`） |
 | `~/.dsh/trash/` | 导入撤销 |
+## 迁移流程与完整性校验
+
+### 前置条件
+
+1. **目标端 DSH 必须先初始化并完全退出**：目标 home 中必须已有 `storages/workspace.json`；
+2. 若缺少该文件，插件会直接拒绝迁移并提示「请先启动一次目标端 DSH」。原因：DSH 启动时会通过 typert 网关（`workspace/create`）重建工作区，而该服务在启动早期可能返回 `gateway/service-unavailable: active Service "workspaceController" is unavailable`，导致工作区列表异常；
+3. 迁移期间不要同时打开目标端 DSH（内存态会覆盖文件）。
+
+### 执行步骤
+
+1. **预演**：统计工作区/会话数、源/目标路径、内容状态与冲突；
+2. **校验磁盘与登记表**：读取目标 `workspace.json`，补齐 `workspaceIds / archivedSessionIds / pinnedSessionIds / initialized` 等全局字段，并备份为 `workspace.json.bak`；
+3. **复制项目文件**：逐文件 SHA-256 清单比对，目标已存在且一致则复用，不一致则中止；
+4. **迁移会话**：复制/保留目标较新内容 → 搬到 projectKey 对应目录 → 只改写 header 的 cwd；
+5. **原子写登记表**：先写 `workspace.json.tmp-<时间>` → 解析校验 → rename 覆盖；失败自动恢复备份；
+6. **回读校验**：按 DSH 规则确认每个所选会话都能被定位，并复核所属工作区；任一会话失败则恢复登记表并报错；
+7. **重启目标端 DSH** 后确认工作区与会话列表。
+
+> 目录中出现的 `workspace.json.tmp-*` 是原子写的临时文件，进程异常中断后可安全删除；`workspace-relocate/<时间>/` 是本次迁移的备份，可一键回退。

@@ -1508,7 +1508,8 @@ function Page() {
       const selectedSessionIds = useMemo(() => {
         const ids = [];
         for (const workspace of selectedWorkspaces) {
-          const chosen = selection[workspace.title] || {};
+          const key = workspace.key || workspace.title;
+    const chosen = selection[key] || {};
           for (const session of workspace.sessions) {
             if (session.action) continue;
             if (chosen[session.sessionId] !== false) ids.push(session.sessionId);
@@ -1520,7 +1521,7 @@ function Page() {
       function initSelection(data) {
         const next = {};
         for (const workspace of data.workspaces) {
-          next[workspace.title] = Object.fromEntries(workspace.sessions.filter((s) => !s.action).map((s) => [s.sessionId, true]));
+          next[workspace.key || workspace.title] = Object.fromEntries(workspace.sessions.filter((s) => !s.action).map((s) => [s.sessionId, true]));
         }
         setSelection(next);
         setOpenWorkspaces(data.workspaces.map((w) => w.title));
@@ -1533,7 +1534,7 @@ function Page() {
       }
       function setAllSessions(title, value) {
         setSelection((current) => {
-          const workspace = plan.workspaces.find((w) => w.title === title);
+          const workspace = plan.workspaces.find((w) => (w.key || w.title) === title);
           const list = workspace ? workspace.sessions.filter((s) => !s.action) : [];
           return { ...current, [title]: Object.fromEntries(list.map((s) => [s.sessionId, value])) };
         });
@@ -1597,7 +1598,8 @@ function Page() {
       if (plan) {
         for (const workspace of plan.workspaces) {
           const checked = !excluded.includes(workspace.title);
-          const chosen = selection[workspace.title] || {};
+          const key = workspace.key || workspace.title;
+    const chosen = selection[key] || {};
           const chosenCount = workspace.sessions.filter((s) => !s.action && chosen[s.sessionId] !== false).length;
           const open = openWorkspaces.includes(workspace.title);
           planRows.push(h('tr', { key: workspace.title + '-row' },
@@ -1739,8 +1741,8 @@ function Page() {
         h('style', null, CSS),
         h('div', { className: 'wrel-wrap' },
           h('div', { className: 'wrel-head' },
-            h('h1', null, '工作区迁移'),
-            h('p', null, '一个入口做三类迁移：本机换路径、跨机一次性搬家、跨机持续同步。')),
+            h('h1', null, '数据迁移'),
+            h('p', null, '一个入口做三类数据迁移：本机换路径、跨机一次性搬家、跨机持续同步。')),
           banner,
           h(Tabs, { tab, onChange: setTab }),
           errorBox,
@@ -1777,7 +1779,7 @@ function Page() {
         });
       }
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-        { name: 'sidebar.panellist', id: 'workspace-relocate', order: 470, label: '工作区迁移' },
+        { name: 'sidebar.panellist', id: 'workspace-relocate', order: 470, label: '数据迁移' },
         NavIcon,
       ));
       const SafePage = () => h(ErrorBoundary, null, h(Page));

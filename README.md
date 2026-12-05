@@ -1,6 +1,6 @@
 # dsh-workspace-relocate
 
-**DSH 工作区迁移工作台** —— 一个入口，三类迁移：本机换路径、跨机一次性搬家、跨机持续同步。
+**DSH 数据迁移工作台** —— 一个入口，三类迁移：本机换路径、跨机一次性搬家、跨机持续同步。
 
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![dsh-plugin](https://img.shields.io/badge/DSH-plugin-4C8DFF)](https://github.com/Aj-LLY/dsh-relocate)
