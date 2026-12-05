@@ -1677,7 +1677,7 @@ function Page() {
           h('button', {
             className: 'wrel-btn', type: 'button', disabled: !!busy, 'data-small': 'true',
             onClick: async () => {
-              if (!window.confirm('按会话 header 重建目标端登记表？请先完全退出目标端 DSH。')) return;
+              if (!window.confirm('按会话 header 重建目标端登记表？会去重同名路径、把重复会话副本移入回收站，并清理幽灵会话。请先完全退出目标端 DSH。')) return;
               setBusy('repair'); setError(null); setMessage(null);
               try {
                 const report = await postJson('/repair/registry', { home: to, confirm: true });
@@ -1689,6 +1689,18 @@ function Page() {
               finally { setBusy(''); }
             },
           }, busy === 'repair' ? '修复中…' : '修复登记表'),
+          h('button', {
+            className: 'wrel-btn', type: 'button', disabled: !!busy, 'data-small': 'true',
+            onClick: async () => {
+              if (!window.confirm('把 storages 下的旧副本、旧备份与旧修复脚本移入回收站？不会删除 workspace.json。')) return;
+              setBusy('cleanup'); setError(null); setMessage(null);
+              try {
+                const result = await postJson('/repair/cleanup', { home: to, confirm: true });
+                setMessage(result.moved.length ? ('已移入回收站：' + result.moved.join('、') + '（' + result.target + '）') : '没有需要清理的影子文件。');
+              } catch (e) { setError(e.message); }
+              finally { setBusy(''); }
+            },
+          }, busy === 'cleanup' ? '清理中…' : '清理影子文件'),
           h('button', {
             className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy || !from || !to || !targetRoot,
             onClick: runPlan,

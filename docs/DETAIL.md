@@ -139,3 +139,11 @@ dsh plugin --profile desktop add github:Aj-LLY/dsh-relocate
 5. 重启 DSH 查看工作区与会话。
 
 说明：默认保留已有行与全局字段（归档、固定会话、默认工作区）；写入前备份，失败自动恢复；`dryRun` 可在工具/接口中预览。
+### 修复时会做什么
+
+- **目录布局修复**：同一会话只保留「会话目录与 header.cwd 一致」的规范副本；重复副本移入 `~/.dsh/trash/relocate-layout-<时间>/`；规范位置缺失时自动把现有文件搬过去；
+- **登记表去重**：同一路径只保留一行，合并会话；目标路径已不存在的行可选剪枝；
+- **幽灵会话清理**：不参与重建的登记行会剔除已不存在于该路径下的会话 id；
+- **清理影子文件**：把 `storages/` 下的 `workspace - 副本*.json`、`workspace.json.bak-*`、旧 `dsh-migrate-*` 脚本/日志移入 `trash/relocate-cleanup-<时间>/`，不动 `workspace.json`。
+
+> 以上操作均可恢复：所有被移动的文件都在 `~/.dsh/trash/` 下。
