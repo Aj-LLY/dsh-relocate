@@ -1,6 +1,6 @@
 {
     "name":  "dsh-workspace-relocate",
-    "version":  "1.2.0",
+    "version":  "1.2.1",
     "type":  "module",
     "description":  "DSH migration workbench: relocate workspaces and sessions on the same machine, export/import projects across machines, and sync devices through your own private Git repository — one sidebar page, HTTP API and 9 agent tools.",
     "keywords":  [
@@ -29,7 +29,8 @@
                   "docs",
                   "icon.svg",
                   "README.md",
-                  "LICENSE"
+                  "LICENSE",
+                  "THIRD_PARTY_NOTICES.md"
               ],
     "dsh":  {
                 "bundle":  {
