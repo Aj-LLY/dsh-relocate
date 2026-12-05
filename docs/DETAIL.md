@@ -128,3 +128,14 @@ dsh plugin --profile desktop add github:Aj-LLY/dsh-relocate
 7. **重启目标端 DSH** 后确认工作区与会话列表。
 
 > 目录中出现的 `workspace.json.tmp-*` 是原子写的临时文件，进程异常中断后可安全删除；`workspace-relocate/<时间>/` 是本次迁移的备份，可一键回退。
+## 修复登记表（按会话 header 重建）
+
+适用：工作区列表为空、会话不在侧栏、误删 `workspace.json` 后需要找回。
+
+1. **完全退出 DSH**（含托盘）；
+2. 打开「数据迁移」→「选择源与目标」→ 底部「修复登记表」；
+3. 确认后扫描 `<home>/sessions` 下所有会话日志，读取 header 的 `cwd`，按路径分组重建登记表；
+4. 结果会显示工作区数、会话数、跳过数，并给出备份目录（`workspace-relocate/rebuild-<时间>/`）；
+5. 重启 DSH 查看工作区与会话。
+
+说明：默认保留已有行与全局字段（归档、固定会话、默认工作区）；写入前备份，失败自动恢复；`dryRun` 可在工具/接口中预览。

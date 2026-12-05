@@ -1523,7 +1523,7 @@ function Page() {
           next[workspace.key || workspace.title] = Object.fromEntries(workspace.sessions.filter((s) => !s.action).map((s) => [s.sessionId, true]));
         }
         setSelection(next);
-        setOpenWorkspaces(data.workspaces.map((w) => w.title));
+        setOpenWorkspaces([]);
       }
       function toggleSession(title, id) {
         setSelection((current) => {
@@ -1600,8 +1600,8 @@ function Page() {
           const key = workspace.key || workspace.title;
     const chosen = selection[key] || {};
           const chosenCount = workspace.sessions.filter((s) => !s.action && chosen[s.sessionId] !== false).length;
-          const open = openWorkspaces.includes(workspace.title);
-          planRows.push(h('tr', { key: workspace.title + '-row' },
+          const open = openWorkspaces.includes(key);
+          planRows.push(h('tr', { key: key + '-row' },
             h('td', null, h('input', {
               type: 'checkbox',
               checked,
@@ -1619,17 +1619,17 @@ function Page() {
               className: 'wrel-btn',
               type: 'button',
               'data-small': 'true',
-              onClick: () => setOpenWorkspaces((current) => current.includes(workspace.title)
-                ? current.filter((title) => title !== workspace.title)
-                : [...current, workspace.title]),
+              onClick: () => setOpenWorkspaces((current) => current.includes(key)
+                ? current.filter((item) => item !== key)
+                : [...current, key]),
             }, open ? '收起会话' : '选择会话'))));
           if (open) {
-            planRows.push(h('tr', { key: workspace.title + '-sessions' },
+            planRows.push(h('tr', { key: key + '-sessions' },
               h('td', { colSpan: 6 }, h(SessionPicker, {
                 workspace,
                 chosen,
-                onToggle: (id) => toggleSession(workspace.title, id),
-                onAll: (value) => setAllSessions(workspace.title, value),
+                onToggle: (id) => toggleSession(key, id),
+                onAll: (value) => setAllSessions(key, value),
               }))));
           }
         }
@@ -1638,6 +1638,7 @@ function Page() {
       const stepBar = h(Steps, { step });
       const banner = h(UpdateBanner, { info: updateInfo, onCheck: loadUpdate, checking: checkingUpdate });
       const errorBox = error ? h('div', { className: 'wrel-error' }, error) : null;
+      const messageBox = message ? h('div', { className: 'wrel-ok' }, message) : null;
 
       const stepOne = h('div', { className: 'wrel-card' },
         h('h2', null, '选择源与目标'),
@@ -1671,6 +1672,21 @@ function Page() {
         h(HomeList, { homes: status && status.homes ? status.homes : [] }),
         h('div', { className: 'wrel-row', style: { marginTop: 12 } },
           h('button', { className: 'wrel-btn', type: 'button', disabled: !!busy, onClick: () => refreshStatus().catch((e) => setError(e.message)) }, '重新检测'),
+          h('button', {
+            className: 'wrel-btn', type: 'button', disabled: !!busy, 'data-small': 'true',
+            onClick: async () => {
+              if (!window.confirm('按会话 header 重建目标端登记表？请先完全退出目标端 DSH。')) return;
+              setBusy('repair'); setError(null); setMessage(null);
+              try {
+                const report = await postJson('/repair/registry', { home: to, confirm: true });
+                setMessage('登记表已重建：' + report.workspaces + ' 个工作区 / ' + report.sessionsScanned + ' 个会话'
+                  + (report.sessionsInvalid ? '（跳过 ' + report.sessionsInvalid + ' 个无效会话）' : '')
+                  + (report.backupDir ? '；备份：' + report.backupDir : ''));
+                await refreshStatus();
+              } catch (e) { setError(e.message); }
+              finally { setBusy(''); }
+            },
+          }, busy === 'repair' ? '修复中…' : '修复登记表'),
           h('button', {
             className: 'wrel-btn', type: 'button', 'data-primary': 'true', disabled: !!busy || !from || !to || !targetRoot,
             onClick: runPlan,
@@ -1745,6 +1761,7 @@ function Page() {
           banner,
           h(Tabs, { tab, onChange: setTab }),
           errorBox,
+          messageBox,
           tab === 'local' ? h('div', null,
             h('p', { className: 'wrel-hint' }, '若已启用「持续同步」，请先在「持续同步」页暂停自动同步，避免迁移与同步同时改写注册表。'),
             stepBar,
