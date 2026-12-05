@@ -4,3 +4,10 @@ node_modules/
 .dsh-tmp
 .DS_Store
 Thumbs.db
+# 合并引擎不应打包的旧产物（安装/拷贝可能重新带来）
+lib/migrate/package.json
+lib/migrate/cordis.patch.yml
+lib/migrate/README.md
+lib/migrate/LICENSE
+lib/migrate/icon.svg
+lib/host/vendors.js
