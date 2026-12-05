@@ -1615,9 +1615,11 @@ function Page() {
             h('td', { className: 'wrel-mono wrel-wrap-text' }, workspace.sourcePath || ''),
             h('td', { className: 'wrel-mono wrel-wrap-text' }, workspace.targetPath),
             h('td', null, chosenCount + ' / ' + workspace.sessions.length + ' · ' + formatSize(chosenBytes)),
-            h('td', null, workspace.targetDirExists
-              ? h('span', { className: 'wrel-badge', 'data-tone': 'warn' }, '将复用副本')
-              : h('span', { className: 'wrel-badge', 'data-tone': 'ok' }, '复制目录')),
+            h('td', null, workspace.sourceMissing
+              ? h('span', { className: 'wrel-badge', 'data-tone': 'bad' }, '源目录缺失（仅会话）')
+              : workspace.targetDirExists
+                ? h('span', { className: 'wrel-badge', 'data-tone': 'warn' }, '将复用副本')
+                : h('span', { className: 'wrel-badge', 'data-tone': 'ok' }, '复制目录')),
             h('td', null, h('button', {
               className: 'wrel-btn',
               type: 'button',
@@ -1720,7 +1722,7 @@ function Page() {
           ? h('p', { className: 'wrel-hint' }, '已跳过源目录不存在的工作区：' + plan.skippedMissing.map((item) => item.title).join('、'))
           : null,
         plan.duplicates && plan.duplicates.length
-          ? h('p', { className: 'wrel-hint' }, '同名工作区只保留一个：' + plan.duplicates.map((item) => item.title + '（保留 ' + item.kept + '）').join('；'))
+          ? h('p', { className: 'wrel-hint' }, '同名工作区保留最早创建的一个：' + plan.duplicates.map((item) => item.title + '（保留 ' + item.kept + '）').join('；'))
           : null,
         h('div', { className: 'wrel-summary' },
           h('span', null, '工作区 ', h('b', null, selectedWorkspaces.length), ' / ' + plan.workspaces.length),
